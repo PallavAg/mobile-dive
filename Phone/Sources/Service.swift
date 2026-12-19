@@ -22,6 +22,8 @@ final class PhoneService: NSObject {
   let network = NWPathMonitor()
   let worker = DispatchQueue(label: "skydive.phone.connection")
   var canvas: PhoneCanvas?
+  /// The interface orientation last asked for a status report (see DeviceSession.way).
+  private var wayCache: UInt8 = 0
   var child: Process?
   var monitoring = false, stopping = false
   var lastProbe = -100.0
@@ -365,7 +367,16 @@ final class PhoneService: NSObject {
       "nearby_status": discovery.state, "travel_enabled": config.hasTailscale, "travel_ready": travelReady,
       "listening": listener.listening, "busy": canvas != nil, "connections": sessionCount,
       "pid": Int(getpid()), "frames": canvas?.frames ?? 0, "inputs": canvas?.actions ?? 0,
+      "interface_way": Int(canvas?.way ?? wayCache),
     ]
+    // Asked off the main queue: the next report carries the answer.
+    if ready, canvas == nil {
+      worker.async { [weak self] in
+        guard let self else { return }
+        let way = self.link.way()
+        DispatchQueue.main.async { self.wayCache = way }
+      }
+    }
     #if LIVE
     if let companion { state.merge(companion.report()) { _, b in b } }
     #endif

@@ -1,3 +1,4 @@
+import CoreGraphics
 import CryptoKit
 import Foundation
 import dnssd
@@ -238,3 +239,43 @@ reconnectGate.heard(at: 15)
 reconnectGate.heard(at: 15.21)
 assert(!reconnectGate.resume(at: 15.22))
 print("Recovery invalidates queued inputs and requires fresh audio and video")
+
+// A sideways interface: the upright picture and the click mapping must name the same corner of
+// the display for every quarter turn. Corners of a 4 × 6 picture are red, green, blue and white.
+func corner(_ image: CGImage, _ x: Int, _ y: Int) -> String {
+  var px = [UInt8](repeating: 0, count: image.width * image.height * 4)
+  let ctx = CGContext(
+    data: &px, width: image.width, height: image.height, bitsPerComponent: 8,
+    bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+  ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+  let i = (y * image.width + x) * 4
+  switch (px[i] > 128, px[i + 1] > 128, px[i + 2] > 128) {
+  case (true, false, false): return "TL"
+  case (false, true, false): return "TR"
+  case (false, false, true): return "BL"
+  case (true, true, true): return "BR"
+  default: return "--"
+  }
+}
+var turnPixels = [UInt8](repeating: 0, count: 4 * 6 * 4)
+for (x, y, c) in [(0, 0, [255, 0, 0]), (3, 0, [0, 255, 0]), (0, 5, [0, 0, 255]), (3, 5, [255, 255, 255])] {
+  for k in 0..<3 { turnPixels[(y * 4 + x) * 4 + k] = UInt8(c[k]) }
+}
+let turnSource = CGContext(
+  data: &turnPixels, width: 4, height: 6, bitsPerComponent: 8, bytesPerRow: 16,
+  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+  .makeImage()!
+for quarters in 0...3 {
+  let out = Turn.upright(turnSource, quarters: quarters)!
+  precondition(out.width == (quarters % 2 == 0 ? 4 : 6) && out.height == (quarters % 2 == 0 ? 6 : 4))
+  for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+    let shown = corner(out, x * (out.width - 1), y * (out.height - 1))
+    let p = Turn.native(CGPoint(x: x, y: y), quarters: quarters)
+    precondition(shown == (p.y < 0.5 ? "T" : "B") + (p.x < 0.5 ? "L" : "R"), "Turn \(quarters) misplaces a corner")
+  }
+}
+precondition(corner(Turn.upright(turnSource, quarters: 1)!, 5, 0) == "TL", "A clockwise turn moves the top left to the top right")
+precondition(Turn.quarters(1) == 0 && Turn.quarters(2) == 2 && Turn.quarters(0) == 0)
+precondition(Turn.quarters(3) + Turn.quarters(4) == 4, "The two sideways cases turn opposite ways")
+print("Sideways picture and click mapping agree for every quarter turn")

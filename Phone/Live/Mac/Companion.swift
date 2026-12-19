@@ -226,7 +226,6 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate {
     if manual {
       switch reason {
       case "cancelled": lastReason = "Viewer closed. Allow a few seconds before starting a voice session."
-      case "turn phone upright": lastReason = "Turn your iPhone upright and reopen the viewer."
       default: lastReason = "Viewer disconnected. Unlock your iPhone and check the connection."
       }
       model.note = lastReason
@@ -272,7 +271,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate {
       let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
       let w = properties[kCGImagePropertyPixelWidth] as? Int,
       let h = properties[kCGImagePropertyPixelHeight] as? Int,
-      (1...806).contains(w), h > w, h <= 2400
+      (1...2400).contains(w), (1...2400).contains(h)
     else { return nil }
     return CGImageSourceCreateImageAtIndex(
       source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
@@ -562,7 +561,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate {
     model.note = delayed != nil ? "Stop Voice in Skydive to restore the microphone." : lastReason
   }
   func report() -> [String: Any] {
-    [
+    var state: [String: Any] = [
       "wifi_listening": online && localOnline, "remote_listening": online && remoteOnline,
       "usage_paused": model.paused, "live_listening": online, "answer_received": call?.window.ui.replyState == "Received on iPhone", "voice": call?.lastState ?? "idle",
       "live_audio": call?.audioBlocks ?? 0, "jpeg_frames": call?.jpegCount ?? 0,
@@ -571,6 +570,8 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate {
       "live_access": AXIsProcessTrusted() && CGPreflightPostEventAccess(),
       "live_restoring": delayed != nil, "last_live": lastReason,
     ]
+    if let call { state["interface_way"] = Int(call.window.way) }
+    return state
   }
 }
 
