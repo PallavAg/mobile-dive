@@ -95,13 +95,24 @@ final class AudioBridge {
     var anyInputClient: Bool { !Self.readers(of: selected).isEmpty }
     // ScreenCaptureKit opens the device via Apple's replayd on macOS 27.
     // Only accept that system helper or the verified Skydive process.
+    // replayd is a launch agent, not an app: NSRunningApplication has no entry
+    // for it, so identify it by its executable on the sealed system volume.
+    private static func path(of pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return String(cString: buffer)
+    }
     func hasVoiceReader(_ pid:pid_t)->Bool {
         let readers=Self.readers(of:selected)
         return !readers.isEmpty && readers.allSatisfy { id in
-            if id == UInt32(pid) {return true}
-            let app=NSRunningApplication(processIdentifier:pid_t(id))
-            return app?.bundleIdentifier=="com.apple.replayd" && app?.executableURL?.path=="/usr/libexec/replayd"
+            id == UInt32(pid) || Self.path(of: pid_t(id)) == "/usr/libexec/replayd"
         }
+    }
+    /// Who reads the virtual microphone now, for the log when voice never becomes ready.
+    var readerSummary: String {
+        let readers = Self.readers(of: selected)
+        if readers.isEmpty { return "no reader" }
+        return readers.map { "\($0) \(Self.path(of: pid_t($0)) ?? "?")" }.joined(separator: ", ")
     }
     func isUsingInput(pid: pid_t) -> Bool {
         pid > 0 && Self.readers(of: selected).contains(UInt32(pid))
