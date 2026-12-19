@@ -7,6 +7,11 @@
     "public": "public",
     "cleanUrls": true,
     "trailingSlash": false,
+    "redirects": [
+      {"source": "/download", "destination": "/", "type": 301},
+      {"source": "/download/", "destination": "/", "type": 301},
+      {"source": "/download.html", "destination": "/", "type": 301}
+    ],
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
     "headers": [
       {"source": "**", "headers": [

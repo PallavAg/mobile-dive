@@ -10,7 +10,7 @@ if any(out.iterdir()):
 public = base / 'public'
 web = 'https://mobile-dive.web.app'
 download = 'https://mobile-dive-downloads.vercel.app'
-page = (public / 'download.html').read_text().replace('href="/"', f'href="{web}/"').replace('href="/privacy"', f'href="{web}/privacy"')
+page = (public / 'index.html').read_text().replace('href="/"', f'href="{web}/"').replace('href="/privacy"', f'href="{web}/privacy"')
 page = page.replace(download + '/updates/', '/updates/')
 (out/'index.html').write_text(page)
 for name in ['download.js','download.css','font.css','figtree.woff2','anybody.woff2','OFL.txt',

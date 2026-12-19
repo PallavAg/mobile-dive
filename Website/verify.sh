@@ -37,7 +37,7 @@ link = link[:-4] + '.dmg'
 dmg = site/'installers'/pathlib.Path(link).name
 assert dmg.is_file()
 link = 'https://mobile-dive-downloads.vercel.app' + link
-html = (site/'public/download.html').read_text()
+html = (site/'public/index.html').read_text()
 for name in ('get', 'mac-link'):
     assert re.search(f'id="{name}"[^>]*href="{re.escape(link)}"', html)
 assert re.search('id="iphone-link" href="https://testflight.apple.com/join/[A-Za-z0-9]+"',html)

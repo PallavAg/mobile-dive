@@ -38,7 +38,7 @@ sdk=$(sh Phone/Live/Build/sparkle.sh)
 xcrun swift Phone/Live/Build/CheckUpdate.swift "$MAC/Contents/Info.plist" "$STAGE"
 ```
 
-Never edit the signed XML. Copy the verified ZIP and appcast together into the site's `public/updates/`. Point both Mac links in `public/download.html` at the corresponding Vercel disk image. Preserve earlier release URLs. See the website deployment guide. Download the published XML and ZIP into an empty directory and repeat the verification with the downloaded app plist. Also validate Gatekeeper, the ticket and the privacy page. An older build without Sparkle needs a one-time manual install.
+Never edit the signed XML. Copy the verified ZIP and appcast together into the site's `public/updates/`. Point both Mac links in `public/index.html` at the corresponding Vercel disk image. Preserve earlier release URLs. See the website deployment guide. Download the published XML and ZIP into an empty directory and repeat the verification with the downloaded app plist. Also validate Gatekeeper, the ticket and the privacy page. An older build without Sparkle needs a one-time manual install.
 
 ## Finder disk image
 

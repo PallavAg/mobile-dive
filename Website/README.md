@@ -4,9 +4,9 @@ The production site is [mobile-dive.web.app](https://mobile-dive.web.app/). Fire
 
 ## Download destinations
 
-The [home page](https://mobile-dive.web.app/) stays waitlist-only. [Get Mobile Dive](https://mobile-dive.web.app/download) offers iPhone and Mac previews, device handoff and a short setup guide. The apps use `/download#mac` on iPhone and `/download#iphone` on Mac. [Privacy and control](https://mobile-dive.web.app/privacy) explains the data flow and how to disconnect.
+The [home page](https://mobile-dive.web.app/) offers iPhone and Mac downloads, device handoff and a short setup guide. `/download`, `/download/` and `/download.html` redirect directly to `/`, preserving query strings and fragments. Existing app links to `/download#mac` and `/download#iphone` still select the requested device; new handoff links use `/#mac` and `/#iphone`. [Privacy and control](https://mobile-dive.web.app/privacy) explains the data flow and how to disconnect.
 
-The device selector reads the links in `public/download.html`. The Mac buttons point to the versioned DMG on the [Vercel download site](https://mobile-dive-downloads.vercel.app/). The signed Sparkle feed and ZIP stay on Firebase. Firebase Spark rejects DMGs, so keep them outside the Hosting public folder.
+The device selector reads the links in `public/index.html`. The Mac buttons point to the versioned DMG on the [Vercel download site](https://mobile-dive-downloads.vercel.app/). The signed Sparkle feed and ZIP stay on Firebase. Firebase Spark rejects DMGs, so keep them outside the Hosting public folder.
 
 ## Publish a new installer
 
@@ -14,9 +14,11 @@ The device selector reads the links in `public/download.html`. The Mac buttons p
 2. Follow the [release checklist](../Phone/Live/Build/RELEASE.md). Place the new signed appcast and ZIP in `public/updates/` and the corresponding stapled DMG in `installers/`. Use matching filenames apart from the extension. Keep all earlier ZIPs and DMGs. Update the two Mac URLs and advertised file size in the HTML and JS.
 3. Append hashes with `(cd public/updates && shasum -a 256 "$ZIP_NAME") >> SHA256SUMS` and `(cd installers && shasum -a 256 "$DMG_NAME") >> SHA256SUMS`. Run `sh verify.sh` again and check the old hashes remain unchanged.
 4. Stage only public installer files in a new empty folder with `python3 installer-site.py "$STAGE"`. Inspect the Vercel target with `vercel project inspect mobile-dive-downloads --scope pallav-agarwals-projects`. Deploy from that staging folder with `vercel deploy --prod --scope pallav-agarwals-projects --project mobile-dive-downloads`. Verify the public DMG hash before deploying Firebase Hosting below. Never deploy this repo root to Vercel.
-5. Test the production download in Chrome and check both device handoff links. Keep the main website waitlist-only until launch.
+5. Test the production download in Chrome and check both device handoff links. Verify the root download page and legacy redirects on desktop and mobile.
 
-## Waitlist
+## Retained waitlist data
+
+The public homepage no longer includes signup. Existing Firestore records, rules and legacy waitlist assets are retained; hosting-only deploys do not change them.
 
 Open the [waitlist in Cloud Firestore](https://console.firebase.google.com/project/mobile-dive/firestore/databases/-default-/data/~2Fwaitlist) with a project member account. The collection appears once the first person joins. Each document holds the normalized email and the server time of its latest request. The document creation time records the initial signup.
 
@@ -24,7 +26,7 @@ Firestore rules validate the fields and require the lowercase email's SHA-256 di
 
 ## Local preview and publishing
 
-Run the following command from this directory to view the site at http://127.0.0.1:8878. The waitlist form validates addresses locally and skips submission outside the production hosting origins. Use a made-up address such as `preview@example.com` in local tests.
+Run the following command from this directory to view the site at http://127.0.0.1:8878. This previews the root download page and static assets. To test Hosting redirects locally, use `firebase emulators:start --only hosting --project mobile-dive` instead.
 
 ```sh
 python3 -m http.server 8878 --directory public --bind 127.0.0.1
@@ -40,6 +42,6 @@ If you modify the Firestore rules, deploy those separately with `firebase deploy
 
 ## Art and social assets
 
-The site uses the graphite device mark from `art/Icon.svg`. Its device screenshots use demonstration data. The homepage and download page share a 1200 × 600 X card and a 1200 × 630 Open Graph image. The waitlist share menu offers a 30-second H.264 MP4 with sound as a separate download. Social apps choose which preview to show.
+The site uses the graphite device mark from `art/Icon.svg`. Its device screenshots use demonstration data. The homepage uses a 1200 × 600 X card and a 1200 × 630 Open Graph image. The previous waitlist assets include a 30-second H.264 MP4 with sound. Social apps choose which preview to show.
 
 Run `node art/orbit.cjs` to render the wireframe backdrop. With Chromium and Playwright installed and the preview on port 8878, run `node art/card.cjs` to render both share images. Keep the Figtree and Anybody license in `public/OFL.txt`. The 720p web clip is an encode of the separate Mobile Dive launch film. The film package includes source, audio and higher resolution exports.
