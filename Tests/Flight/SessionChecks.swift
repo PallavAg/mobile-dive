@@ -91,6 +91,15 @@ import CoreText
             precondition(point.receipts["tap"]?["status"] as? String==(allowed ? "succeeded":"failed"))
             precondition(hits==(allowed ? 1:0))
         }
+        // A long press is one finger that stays down, sent once.
+        let press=TestSession()
+        press.frame=fixture
+        press.present()
+        press.perform={try await press.deliver($0,id:press.ticket)}
+        try await press.message(["type":"computer.commands","updates":[
+            command("down",["type":"computer.hold","x":360,"y":640]),command("up",["type":"computer.release"])]])
+        precondition(press.receipts["up"]?["status"] as? String=="succeeded" && press.driver!.attempts==1)
+        precondition(press.taps==1 && press.latencies.isEmpty && press.confirmed==1)
         // Keep the existing failure fence for typing, interrupted drags and replays.
         let bad=command("bad",["type":"computer.move","x":9000,"y":300])
         let hold=command("hold",["type":"computer.hold","from":["x":100,"y":200]])

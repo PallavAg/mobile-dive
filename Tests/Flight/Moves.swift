@@ -13,6 +13,7 @@ enum RouterVault { static func read() -> String? { nil } }
         }
         precondition(read("tap", #"{"x":294,"y":640,"then":[{"target":"5","x":147,"y":320}]}"#) == .taps([CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.25, y: 0.25)]))
         guard case .refused = read("tap", #"{"x":294,"y":640,"then":[{"x":900,"y":320}]}"#) else { preconditionFailure() }
+        precondition(read("press_and_hold", #"{"target":"Mail","x":294,"y":640}"#) == .hold(0.5, 0.5, Gesture.press) && read("press_and_hold", #"{"x":294,"y":640,"seconds":3}"#) == .hold(0.5, 0.5, 3))
         // To see what is further down, the finger moves up.
         guard case .gestures(let down) = read("scroll", #"{"direction":"down","amount":"page"}"#), case .drag(_, let from, _, let to, _) = down[0], from > to else { preconditionFailure() }
         // Everything a model can ask for is a gesture the phone takes.
@@ -48,7 +49,7 @@ enum RouterVault { static func read() -> String? { nil } }
         precondition(!PhoneMove.farewell("", heard: "Goodbye") && !PhoneMove.farewell("end the call", heard: "Open Maps"))
         // Only a whole sentence is done without a model.
         precondition(PhoneMove.instant("Open the Camera app, please.") == .open("camera") && PhoneMove.instant("Go home.") == .home)
-        for longer in ["Open Calculator and work out 47 times 36.", "Open the last photo in my library", "Go home and rest", "Open"] { precondition(PhoneMove.instant(longer) == nil, longer) }
+        for longer in ["Open Calculator and work out 47 times 36.", "Open the last photo in my library", "Go home and rest", "Home", "Open"] { precondition(PhoneMove.instant(longer) == nil, longer) }
         // An app named first can open before the sentence ends.
         precondition(PhoneMove.opening("Open Notes and") == "notes" && PhoneMove.opening("In the Maps app, how long") == "maps")
         for early in ["Open Notes", "Open the last photo in my library and", "In a minute remind me", "What's in Maps, and"] { precondition(PhoneMove.opening(early) == nil, early) }

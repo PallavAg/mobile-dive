@@ -188,6 +188,15 @@ final class FlightDriver:@unchecked Sendable {
             return TapReceipt.consume(rr_device_button(d,"home")){rr_string_free($0)} == .accepted ? .sent:.uncertain
         }
     }
+    /// Back to what was in front, known only by its process. The phone's own
+    /// record says which app that is. Without an answer nothing moves.
+    func bringBack(_ pid:Int32)async {
+        await run(on:labels) { [self] in
+            guard !stopped,pid>0,let device=link.device,
+                  let said=flight_bring_back(names.list,device,pid) else {return}
+            rr_string_free(said)
+        }
+    }
     /// Sends one gesture at once. The session follows the foreground app beside
     /// this and refuses commands meant for a previous one. Never sent twice.
     func issue(_ input:Gesture,app:String?=nil,before:TimeInterval)async ->Delivery {
@@ -196,13 +205,16 @@ final class FlightDriver:@unchecked Sendable {
         return await serial { [self] in
             guard !stopped,let d=link.device,ProcessInfo.processInfo.systemUptime<before else {return .changed}
             let p:UnsafeMutablePointer<CChar>?
-            switch input {
+            switch input.staying {
             case .open:
                 guard let app else {return .changed}
                 p=rr_device_activate(d,app)
             case let .tap(x,y):
                 let at=spot(CGPoint(x:x,y:y))
                 p=rr_device_tap(d,at.x,at.y)
+            case let .hold(x,y,t):
+                let at=spot(CGPoint(x:x,y:y))
+                p=rr_device_swipe(d,at.x,at.y,at.x,at.y,UInt32(t*1000))
             case let .drag(x,y,a,b,t):
                 let from=spot(CGPoint(x:x,y:y)),to=spot(CGPoint(x:a,y:b))
                 p=rr_device_swipe(d,from.x,from.y,to.x,to.y,UInt32(t*1000))

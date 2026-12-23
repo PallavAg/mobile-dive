@@ -143,6 +143,7 @@ import Foundation
         let moved=tap(&open,["x":["relative":105.6],"y":["relative":0]])!
         check(near(moved,CGPoint(x:0.6,y:0.5)),"relative moves are in picture pixels")
         check(open.idle.area==area && open.idle.point==nil,"a fresh cursor keeps the screen's place")
+        open=open.idle
         if case .action(.drag(let a,let b,_))?=try? open.decode(["type":"computer.scroll","dy":-20],now:0) {
             check(near(a,CGPoint(x:0.5,y:0.85)) && near(b,CGPoint(x:0.5,y:0.15)),"scrolls use the whole screen")
         } else {check(false,"scroll")}
