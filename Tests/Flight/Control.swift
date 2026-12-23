@@ -14,9 +14,10 @@ import Foundation
         let suite = "control-test-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        precondition(!ControlVPN.maySwitch(in: defaults))
+        precondition(ControlVPN.maySwitch(in: defaults))
+        precondition(defaults.object(forKey: ControlVPN.key) == nil)
         defaults.set(false,forKey: ControlVPN.key)
-        precondition(!ControlVPN.maySwitch(in: defaults))
+        precondition(!ControlVPN.maySwitch(in: UserDefaults(suiteName: suite)!))
         defaults.set(true,forKey: ControlVPN.key)
         precondition(ControlVPN.maySwitch(in: defaults))
         precondition(requests.take() == nil)

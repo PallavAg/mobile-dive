@@ -29,11 +29,15 @@ Wi-Fi, open Control Center, tap **+ → Add a Control** and choose **Mobile Dive
 
 The authenticated intent runs in the main app process in the background.
 If Mobile Dive itself is in front, its normal start flow handles the request.
-Use the app for initial permissions and connection repair. If another VPN
-cannot carry the local connection, the button stops with MD-32 by default.
-**Settings → Control Center → Allow VPN switching** lets iOS switch to the
-previously approved Mobile Dive Local profile after sharing is confirmed.
-Traffic can then travel outside the previous VPN until you reconnect it.
+Use the app for initial permissions and connection repair.
+
+**Settings → Control Center → Allow VPN switching** is on by default.
+Mobile Dive reuses a compatible VPN. If your VPN cannot carry the local
+connection, iOS can switch to the previously approved Mobile Dive Local
+profile once you confirm sharing and both screen and microphone are ready.
+Traffic can then travel outside your previous VPN until you reconnect it.
+Turn the setting off to keep that VPN connected. In that case the control
+stops with MD-32 if the VPN is incompatible. Your choice survives app updates.
 
 With **Speak replies** enabled and the local voice downloaded, the control
 prepares playback before the system panel takes focus. This output-only

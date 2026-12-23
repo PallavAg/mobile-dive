@@ -16,12 +16,13 @@ enum CallDestination: String, AppEnum {
 }
 
 #if DIVE_CONTROLS
-/// A control never replaces another VPN without the owner's opt-in.
+/// The intent can run before Settings opens. Both use the same default.
 enum ControlVPN {
     static let key = "flight.controlSwitchVPN"
+    static let defaultValue = true
 
     static func maySwitch(in store: UserDefaults = .standard) -> Bool {
-        store.bool(forKey: key)
+        store.object(forKey: key) as? Bool ?? defaultValue
     }
 }
 #endif

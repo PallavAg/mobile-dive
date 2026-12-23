@@ -32,7 +32,7 @@ struct SettingsPage: View {
     @State private var choosing = false
     @State private var mix = RouterSetup.saved
     #if DIVE_CONTROLS
-    @AppStorage(ControlVPN.key) private var switchVPN = false
+    @AppStorage(ControlVPN.key) private var switchVPN = ControlVPN.defaultValue
     #endif
     /// iOS hasn't asked yet, or hasn't said.
     private var unknown: Bool { alerts == nil || alerts == .notDetermined }
