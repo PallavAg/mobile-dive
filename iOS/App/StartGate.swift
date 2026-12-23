@@ -11,7 +11,6 @@ struct StartGate {
     }
 }
 
-#if DIVE_CONTROLS
 /// Reject missing, stale host and changing foreground results. A single
 /// successful lookup after a gap never counts as a stable screen.
 struct ControlFrontGate {
@@ -29,4 +28,3 @@ struct ControlFrontGate {
         return gate.sample(active:valid != nil,at:time) ? valid:nil
     }
 }
-#endif

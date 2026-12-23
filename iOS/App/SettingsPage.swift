@@ -9,6 +9,10 @@ enum ActionButton {
     static let steps = "In iPhone Settings, open Action Button, swipe to Shortcut and choose Mobile Dive, then Start a Call. Press it to start a call and again to end it. You can also say “Hey Siri, start Mobile Dive.”"
 }
 
+enum ControlButton {
+    static let steps = "Open Control Center, tap +, then Add a Control and choose Mobile Dive. Press it from any app, choose Share Entire Screen and start talking. Press it again to end the call."
+}
+
 /// How answers sound. Kept on this phone.
 enum SpeechChoice {
     static let speaks = "flight.speaks", better = "flight.betterVoice", listens = "flight.listensWhileSpeaking"
@@ -31,9 +35,7 @@ struct SettingsPage: View {
     @State private var alerts: UNAuthorizationStatus?
     @State private var choosing = false
     @State private var mix = RouterSetup.saved
-    #if DIVE_CONTROLS
     @AppStorage(ControlVPN.key) private var switchVPN = ControlVPN.defaultValue
-    #endif
     /// iOS hasn't asked yet, or hasn't said.
     private var unknown: Bool { alerts == nil || alerts == .notDetermined }
 
@@ -60,19 +62,17 @@ struct SettingsPage: View {
                     action: AppSettings.notifications)
             }
             SettingsVoice()
-            #if DIVE_CONTROLS
-            FlightSection(title: "Control Center",
-                footer: "Starting a call can disconnect your other VPN. You may need to reconnect it yourself.") {
-                Switch(title: "Allow VPN switching", note: "Use Mobile Dive Local after you approve sharing",
-                    icon: "network", hue: .sky, on: $switchVPN)
-            }
-            #endif
             FlightSection {
                 KeyboardChoice()
                 DisclosureGroup { Text(ActionButton.steps) } label: {
                     FlightRow(title: "Action button", note: "Start a call with one press", icon: "button.programmable", hue: .sky)
                 }
                 .disclosureGroupStyle(FlightDisclosure()).accessibilityIdentifier("flight.action")
+                DisclosureGroup { Text(ControlButton.steps) } label: {
+                    FlightRow(title: "Control Center", note: "Start a call without leaving your app", icon: "switch.2", hue: .lilac)
+                }
+                .disclosureGroupStyle(FlightDisclosure()).accessibilityIdentifier("flight.control")
+                Switch(title: "Replace another VPN", note: "For calls from Control Center", icon: "network", hue: .mint, on: $switchVPN)
             }
             if paired {
                 FlightSection(title: "Something not working?",

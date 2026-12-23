@@ -12,7 +12,7 @@ import WidgetKit
 
 private struct CallActivityWidget: Widget {
     private var icon: some View {
-        Image(systemName: "waveform").fontWeight(.semibold).foregroundStyle(.cyan)
+        Image(.skydive).foregroundStyle(.cyan)
     }
 
     private var stop: some View {
@@ -43,10 +43,12 @@ private struct CallActivityWidget: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("Mobile Dive", systemImage: "waveform").font(.headline).foregroundStyle(.cyan)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Mobile Dive").font(.headline)
+                        status(context.state).font(.subheadline).foregroundStyle(.secondary)
+                    }.padding(.leading, 8)
                 }
                 DynamicIslandExpandedRegion(.trailing) { stop }
-                DynamicIslandExpandedRegion(.bottom) { status(context.state) }
             } compactLeading: { icon } compactTrailing: {
                 if let start = context.state.connectedAt {
                     Text(start, style: .timer).monospacedDigit().font(.caption).frame(width: 44)

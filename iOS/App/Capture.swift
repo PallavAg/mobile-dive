@@ -17,7 +17,7 @@ enum CaptureStep: String {
         case .screen: text = "iOS couldn’t attach the shared display."
         case .stream: text = "iOS couldn’t start the sharing stream."
         }
-        return "\(text) (\(code)) Try starting in Mobile Dive."
+        return "\(text) (\(code)) Try again."
     }
 }
 

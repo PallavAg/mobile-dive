@@ -1,5 +1,5 @@
 """Local inspection only. Never log device IDs, profile bytes or signing identities."""
-import json,os,plistlib,subprocess,sys
+import json,plistlib,subprocess,sys
 from pathlib import Path
 archive=Path(sys.argv[1])
 apps=list((archive/'Products/Applications').glob('*.app'))
@@ -8,12 +8,9 @@ root=apps[0]
 assert not list(root.rglob('*.xctest')) and not list(root.rglob('*.dmg'))
 assert not list(root.rglob('*.app')) and not list(root.rglob('*.mobiledevicepairing'))
 assert not [p for p in root.rglob('*') if 'luxtts' in p.name.lower()], 'GPL word list'
-setting=os.environ.get('DIVE_CONTROLS') or '1'
-assert setting in ('0','1'), 'DIVE_CONTROLS must be 0 or 1'
-controls=setting=='1'
 route=root/'PlugIns/MobileDiveRoute.appex'
 widget=root/'PlugIns/DiveControls.appex'
-assert set(root.rglob('*.appex'))==({route,widget} if controls else {route})
+assert set(root.rglob('*.appex'))=={route,widget}
 group=plistlib.loads((root/'Info.plist').read_bytes()).get('DiveControlGroup')
 def verify(b,identifier):
     def run(*args):
@@ -60,12 +57,10 @@ def verify(b,identifier):
     else:
         assert ent.get(vpn)==['packet-tunnel-provider']
     if b==root:
-        assert i.get('NSSupportsLiveActivities',False)==controls
-        if controls:
-            assert group==ent['application-identifier']+'.Controls'
-            assert set(ent['keychain-access-groups'])=={ent['application-identifier'],group}
-        else:
-            assert group is None
+        assert i['NSSupportsLiveActivities']
+        assert group==ent['application-identifier']+'.Controls'
+        # New items go to the first group, where the pairing and sign-in already are.
+        assert ent['keychain-access-groups']==[ent['application-identifier'],group]
     assert not ent.get('com.apple.security.application-groups')
     profile=plistlib.loads(run('security','cms','-D','-i',b/'embedded.mobileprovision'))
     allowed=profile['Entitlements']['application-identifier']
@@ -80,9 +75,7 @@ def verify(b,identifier):
     return dict(product=b.name,build=i['CFBundleVersion'],version=i['CFBundleShortVersionString'],
         developerProfile=bool(profile['Entitlements'].get('get-task-allow')),signature="valid",role=role[b])
 bundle='io.github.pallavag.skydive.live'
-data=[verify(root,bundle),verify(route,bundle+'.route')]
-if controls:
-    data.append(verify(widget,bundle+'.Controls'))
+data=[verify(root,bundle),verify(route,bundle+'.route'),verify(widget,bundle+'.Controls')]
 assert all(p['build']==data[0]['build'] and p['version']==data[0]['version'] for p in data)
 live=int(data[0]['build'])>=3
 print(json.dumps({'products':data,'testBundleCount':0,'XCTest':False,'mic':live,'screenCapture':live,'mediaUpload':live},indent=2))

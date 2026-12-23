@@ -9,7 +9,7 @@ swiftc -parse-as-library iOS/App/{LaunchName,Channel,PilotAction,TypingLayout,Fl
 swiftc -parse-as-library iOS/App/{LaunchName,Channel,TypingLayout,FlightPolicy,PhoneMove,RouterSetup,RouterModels}.swift Tests/Flight/Moves.swift -o "$work/moves"
 "$work/moves"
 sed -n '/^enum SoloPhase /p' iOS/App/Consent.swift > "$work/Phase.swift"
-swiftc -swift-version 5 -parse-as-library -D DIVE_CONTROLS \
+swiftc -swift-version 5 -parse-as-library \
     iOS/App/{StartAction,CallControl,StartGate}.swift "$work/Phase.swift" Tests/Flight/Control.swift -o "$work/controls"
 "$work/controls"
 # Build 23 crashed on every notification tap. The async form of this callback

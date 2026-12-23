@@ -4,22 +4,14 @@ cd "$(dirname "$0")/.."
 repo="$PWD"
 d="$repo/build/TestFlight"
 src="$d/src"
-case "${DIVE_CONTROLS:-1}" in
-    0) spec=project.yml ;;
-    1) spec=Controls.yml ;;
-    *) echo 'DIVE_CONTROLS must be 0 or 1' >&2; exit 2 ;;
-esac
 vendor="$repo/iOS/Vendor"
 bash Tools/prepare-media.sh
 mkdir -p "$src" "$d/engine"
 rsync -a --delete iOS/App/ "$src/App/"
 rsync -a --delete iOS/Route/ "$src/Route/"
+rsync -a --delete iOS/Controls/ "$src/Controls/"
 rsync -a --delete --exclude .build --exclude .swiftpm iOS/Voice/ "$src/Voice/"
 cp iOS/{project.yml,Flight.entitlements} "$src/"
-if [[ "$spec" == Controls.yml ]]; then
-    cp iOS/Controls.yml "$src/"
-    rsync -a --delete iOS/Controls/ "$src/Controls/"
-fi
 ln -sfn "$repo/build/SDK/WebRTC.xcframework" "$src/WebRTC.xcframework"
 rsync -a --delete "$vendor/" "$d/engine/"
 cd "$d/engine/RoamRun/RoamRunDevice"
@@ -46,4 +38,4 @@ if [[ "${FLIGHT_FETCH_LOCKED:-0}" == 1 ]]; then
 fi
 IPHONEOS_DEPLOYMENT_TARGET=27.0 CARGO_TARGET_DIR="$d/runtime" cargo build --locked --offline --release --target aarch64-apple-ios >"$d/flight-core.log" 2>&1 || { tail -22 "$d/flight-core.log";exit 1; }
 cp "$d/runtime/aarch64-apple-ios/release/libroamrun_device.a" "$src/"
-cd "$src"; xcodegen generate --spec "$spec" >/dev/null
+cd "$src"; xcodegen generate >/dev/null

@@ -1,4 +1,3 @@
-#if DIVE_CONTROLS || DIVE_CONTROL_EXTENSION
 import AppIntents
 import Foundation
 import Security
@@ -15,7 +14,7 @@ enum CallDestination: String, AppEnum {
     }
 }
 
-#if DIVE_CONTROLS
+#if !DIVE_CONTROL_EXTENSION
 /// The intent can run before Settings opens. Both use the same default.
 enum ControlVPN {
     static let key = "flight.controlSwitchVPN"
@@ -200,7 +199,7 @@ enum CallControl: String, Codable, Sendable {
     #endif
 }
 
-#if DIVE_CONTROLS
+#if !DIVE_CONTROL_EXTENSION
 /// A single writer handles calls from every entry point. Setup and local
 /// connection checks never turn the button into a call cancellation action.
 @MainActor final class CallControlSync {
@@ -266,5 +265,4 @@ enum CallControl: String, Codable, Sendable {
         }
     }
 }
-#endif
 #endif

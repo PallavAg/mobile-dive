@@ -15,9 +15,7 @@ import AVFAudio
     @Published private(set) var signingIn=false
     @Published private(set) var phase=SoloPhase.idle {
         didSet {
-            #if DIVE_CONTROLS
             controls.update(phase, checking: checking)
-            #endif
         }
     }
     /// What went wrong, with its steps. The report has the same facts as text.
@@ -65,14 +63,12 @@ import AVFAudio
     private var call:Task<Void,Never>?
     private var monitor:Task<Void,Never>?
     private var watchdog:Task<Void,Never>?
-    #if DIVE_CONTROLS
     let controls = CallControlSync()
     fileprivate private(set) var closing: Task<Void, Never>?
     private var pickerTime = UIBackgroundTaskIdentifier.invalid
     private let activity=ControlActivity()
     private var frontWatch:Task<Void,Never>?
     private var frontGate=ControlFrontGate()
-    #endif
     private var launched=0.0, started=0.0, lastContext=0.0,changed=0.0
     private var lastAudit=0.0
     private var pid:Int32=0
@@ -100,9 +96,7 @@ import AVFAudio
     }
     private var knownPhase="idle"
     init(){
-        #if DIVE_CONTROLS
         controls.publish()
-        #endif
         signedIn=connected
         desk.onChoice={ [weak self] id,yes in self?.choose(id,yes) }
         desk.onReply={ [weak self] words in self?.reply(words) }
@@ -117,11 +111,9 @@ import AVFAudio
         }
     }
     func foreground(){
-        #if DIVE_CONTROLS
         controls.publish()
-        #endif
         // The owner may be here to answer. The call goes on until they stop it.
-        if phase == .live {voice.prepare()}
+        if phase == .live {voice.begin(systemSpeech:capture?.systemSpeech ?? false)}
         guard phase == .idle,!signingIn else {return}
         account.restoreIfNeeded();signedIn=connected
         if let fault,fault.awaitsReturn,!(fault == .panelOpen && tries>2) {again(fault)}
@@ -269,20 +261,7 @@ import AVFAudio
                 self.tick(id)
             }
         }
-        #if DIVE_CONTROLS
-        if fromControl {
-            // The picker owns this launch. Cancel must leave the VPN alone.
-            frontGate=ControlFrontGate()
-            pickerTime=app.beginBackgroundTask(withName:"Request screen sharing") { [weak self] in
-                guard let self,self.ticket==id,self.phase == .sharing else {return}
-                self.finish(.setupTimeout,code:"picker-expired")
-            }
-            guard pickerTime != .invalid else {finish(.setupTimeout,code:"picker-unavailable");return}
-            path.mark("control-picker")
-            present(id,fromControl:true)
-            return
-        }
-        #endif
+        if fromControl {askFirst(id,path:path);return}
         let opener=FlightConnector(route:route,driver:control,path:path,host:.init(
             check:{[weak self] in guard let self else {throw CancellationError()};try self.check(id)},
             waitActive:{[weak self] in try await self?.waitActive(id,limit:$0)},
@@ -324,7 +303,7 @@ import AVFAudio
                     if pose==nil {pose=await ready.readPose()}
                     if let pose,pose.folds {path.fact("Screens",pose.note)}
                     try check(id)
-                    guard app.applicationState == .active else {throw FlightFault.panelOpen}
+                    if app.applicationState != .active {try await waitActive(id,limit:6)}
                     Task {await ready.prepare()}
                     path.mark("picker")
                     present(id)
@@ -568,15 +547,11 @@ import AVFAudio
         }
         throw FlightFault.panelOpen
     }
-    private func present(_ id:UUID){
-        present(id,fromControl:false)
-    }
-    private func present(_ id:UUID,fromControl:Bool){
+    private func present(_ id:UUID,fromControl:Bool=false){
         let service=dial(), sound=microphone
         sound.use(service.voice)
         let screen=PhoneCapture(pose:driver?.pose.flatMap{$0.folds ? $0:nil}){data in sound.push(data)}
         session=service;capture=screen;phase = .sharing;status=""
-        #if DIVE_CONTROLS
         if fromControl {
             screen.onPicker={ [weak self,weak service] in
                 guard let self,self.ticket==id else {return}
@@ -601,7 +576,6 @@ import AVFAudio
                 link?.mark(prepared ? "voice-output-ready":"voice-output-unavailable")
             }
         }
-        #endif
         screen.onEnd={ [weak self] failure in
             guard let self,self.ticket==id else {return}
             if let (step,code)=self.capture?.failure {self.link?.mark(step.rawValue,note:String(code))}
@@ -613,9 +587,7 @@ import AVFAudio
         screen.onReady={ [weak self,weak service,weak screen] in
             guard let self,self.ticket==id,let service,let screen else {return}
             self.phase = .connecting;self.status=fromControl ? "Connecting…" : "Tap outside the sharing panel to continue."
-            #if DIVE_CONTROLS
             self.endPickerTime()
-            #endif
             if screen.systemSpeech {self.link?.mark("system-speech")}
             self.voice.begin(systemSpeech:screen.systemSpeech)
             self.link?.mark("media-ready")
@@ -623,11 +595,7 @@ import AVFAudio
             self.call=Task{
                 do {
                     if fromControl {
-                        #if DIVE_CONTROLS
                         try await self.openFromControl(id)
-                        #else
-                        throw CancellationError()
-                        #endif
                     } else {
                         try await self.waitActive(id,limit:36)
                         try self.check(id)
@@ -653,7 +621,6 @@ import AVFAudio
         wire(service,id)
         service.onConnected={ [weak self] in
             guard let self else {throw CancellationError()}
-            #if DIVE_CONTROLS
             if fromControl {
                 try self.checkControl(id)
                 self.link?.mark("channel-open")
@@ -663,7 +630,6 @@ import AVFAudio
                 try self.activate(id,top:top,after:self.now)
                 return
             }
-            #endif
             try await self.home(id)
         }
         audit("picker")
@@ -765,7 +731,7 @@ import AVFAudio
             if app.applicationState == .background,now-departed>0.55,capture.lastFrameAt>departed,
                let front=await driver.current(),front.valid,let top=front.pid,
                top != ProcessInfo.processInfo.processIdentifier,
-               capture.latestFrame != nil,now-capture.lastAudioAt<1.6 {
+               capture.latestFrame != nil,now-capture.lastAudioAt<1.6,app.applicationState == .background {
                 try activate(id,top:top,after:departed)
                 return
             }
@@ -782,9 +748,7 @@ import AVFAudio
         pid=top;revision=1;changed=boundary;lastContext=now;started=now;lineUp=now
         askedAt=now;renewedAt=now
         phase = .live;status=""
-        #if DIVE_CONTROLS
         activity.connected()
-        #endif
         session.changeView(revision,after:boundary)
         session.arm()
         link?.mark("live")
@@ -890,10 +854,8 @@ import AVFAudio
         if QuietLimit.over(now-max(askedAt,session?.busyAt ?? 0),sound:level>0.2) {return true}
         if now-renewedAt>=60 {
             renewedAt=now
-            #if DIVE_CONTROLS
             // Long calls can outlive the control's cached phase.
             controls.publish(renewal:true)
-            #endif
             Task {_=await tunnel?.progress()}
         }
         return false
@@ -971,11 +933,9 @@ import AVFAudio
     private func finish(_ reason:FlightFault?,code:String){
         guard phase != .idle && phase != .stopping else {return}
         let grace=app.beginBackgroundTask(withName:"Close local control")
-        #if DIVE_CONTROLS
         endPickerTime()
         frontWatch?.cancel()
         frontWatch=nil
-        #endif
         if !checking {
             let message = code=="quiet" ? "The call ended after 2 minutes without a request." : reason?.message
             notices.finish(message)
@@ -1006,7 +966,6 @@ import AVFAudio
         screen?.onReady=nil;screen?.onEnd=nil
         let cleanup = Task { @MainActor in
             defer {
-                #if DIVE_CONTROLS
                 closing = nil
                 // Keep background time until the final refresh, without
                 // delaying the intent or a subsequent start.
@@ -1020,15 +979,9 @@ import AVFAudio
                     path?.close()
                     if grace != .invalid { app.endBackgroundTask(grace) }
                 }
-                #else
-                path?.close()
-                if grace != .invalid { app.endBackgroundTask(grace) }
-                #endif
             }
             await screen?.stop()
-            #if DIVE_CONTROLS
             await activity.end()
-            #endif
             await oldDriver?.close()
             let off=await route?.close() ?? true
             path?.mark(off ? "closed":"vpn-check")
@@ -1058,15 +1011,10 @@ import AVFAudio
             if fault != nil {lastAnswer=nil;checked=false}
             if !off {supportStep = .idle;readyForLogin=false}
         }
-        #if DIVE_CONTROLS
         closing = cleanup
-        #else
-        _ = cleanup
-        #endif
     }
 }
 
-#if DIVE_CONTROLS
 /// SwiftUI may not have created its first window when the button is pressed.
 /// Keep one owner of setup, the local route and the call across both entry points.
 @MainActor enum ControlHost {
@@ -1095,12 +1043,19 @@ import AVFAudio
             CallRequest.shared.ask(.start)
             return
         }
-        guard !setup.repairSuggested else {throw FlightFault.pairSaved}
-        try await live.startFromControl(received:received)
+        do {
+            guard !setup.repairSuggested else {throw FlightFault.pairSaved}
+            try await live.startFromControl(received:received)
+        } catch let fault as FlightFault {
+            // Control Center doesn't open the app or show why nothing happened.
+            live.tell(fault == .microphone ? fault.message:"Open Mobile Dive and finish setup first.")
+            throw fault
+        }
     }
 }
 
 extension FlightLive {
+    fileprivate func tell(_ words:String){notices.finish(words)}
     fileprivate func startFromControl(received:Double) async throws {
         try Task.checkCancellation()
         guard phase == .idle,!signingIn,app.applicationState == .background,
@@ -1131,6 +1086,18 @@ extension FlightLive {
             await closing?.value
             throw error
         }
+    }
+
+    /// The sharing panel comes first, so that Cancel leaves the VPN alone.
+    private func askFirst(_ id:UUID,path:FlightPath){
+        frontGate=ControlFrontGate()
+        pickerTime=app.beginBackgroundTask(withName:"Request screen sharing") { [weak self] in
+            guard let self,self.ticket==id,self.phase == .sharing else {return}
+            self.finish(.session("The sharing panel was open too long. Start again."),code:"picker-expired")
+        }
+        guard pickerTime != .invalid else {finish(.setupTimeout,code:"picker-unavailable");return}
+        path.mark("control-picker")
+        present(id,fromControl:true)
     }
 
     private func endPickerTime(){
@@ -1218,7 +1185,6 @@ extension FlightLive {
         throw FlightFault.foreground
     }
 }
-#endif
 
 extension FlightAssets.Problem {
     var fault: FlightFault {
