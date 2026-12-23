@@ -5,16 +5,24 @@ import Observation
 /// It starts whichever AI its owner picked. Saved shortcuts keep the type's name.
 struct StartSkydive: AppIntent {
     static let title: LocalizedStringResource = "Start a Call"
-    static let description = IntentDescription("Opens Mobile Dive and starts a call. During a call, it ends the call.")
-    /// Shortcuts keep the full in-app setup and sharing flow.
-    static var supportedModes: IntentModes { .foreground }
+    static let description = IntentDescription("Starts a call from the app you’re in. During a call, it ends the call.")
+    /// Only unfinished setup brings the app to the front.
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    static var allowedExecutionTargets: IntentExecutionTargets { .main }
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
-    func perform() async throws -> some IntentResult {
-        await CallRequest.shared.ask()
+    @MainActor func perform() async throws -> some IntentResult {
+        guard try await !ControlHost.toggle() else { return .result() }
+        if systemContext.currentMode.canContinueInForeground { try await continueInForeground(alwaysConfirm: false) }
+        CallRequest.shared.ask()
         return .result()
     }
 }
+
+#if os(iOS)
+// The same start as the button in Control Center.
+extension StartSkydive: AudioRecordingIntent, AudioPlaybackIntent, LiveActivityIntent {}
+#endif
 
 struct DiveShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {

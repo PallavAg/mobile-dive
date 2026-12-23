@@ -1043,29 +1043,40 @@ import AVFAudio
             CallRequest.shared.ask(.start)
             return
         }
-        do {
-            guard !setup.repairSuggested else {throw FlightFault.pairSaved}
-            try await live.startFromControl(received:received)
-        } catch let fault as FlightFault {
+        if let fault=missing {
             // Control Center doesn't open the app or show why nothing happened.
             live.tell(fault == .microphone ? fault.message:"Open Mobile Dive and finish setup first.")
             throw fault
         }
+        try await live.startFromControl(received:received)
     }
+
+    /// The Action button, a shortcut or Siri. False if the app has to open for it.
+    static func toggle() async throws -> Bool {
+        let next=live.controls.state.action
+        if next == .start {
+            guard live.phase == .idle,!live.signingIn,!setup.busy,!setup.pairing,missing == nil,
+                  UIApplication.shared.applicationState == .background else {return false}
+        }
+        try await press(next)
+        return true
+    }
+    /// What the owner still has to do in the app before a call can start elsewhere.
+    private static var missing:FlightFault? {setup.repairSuggested ? .pairSaved:live.missing}
 }
 
 extension FlightLive {
     fileprivate func tell(_ words:String){notices.finish(words)}
+    fileprivate var missing:FlightFault? {
+        account.restoreIfNeeded();signedIn=connected
+        guard PairStore.present,!needsPairing else {return .pairSaved}
+        guard signedIn,supportStep == .idle,UserDefaults.standard.bool(forKey:"flight.completedSetup") else {return .session("Finish setup first.")}
+        return AVAudioApplication.shared.recordPermission == .granted ? nil:.microphone
+    }
     fileprivate func startFromControl(received:Double) async throws {
         try Task.checkCancellation()
         guard phase == .idle,!signingIn,app.applicationState == .background,
               app.isProtectedDataAvailable else {throw CancellationError()}
-        account.restoreIfNeeded()
-        signedIn=connected
-        guard PairStore.present,!needsPairing else {throw FlightFault.pairSaved}
-        guard signedIn,supportStep == .idle,UserDefaults.standard.bool(forKey:"flight.completedSetup")
-        else {throw FlightFault.session("Finish setup in Mobile Dive before using Control Center.")}
-        guard AVAudioApplication.shared.recordPermission == .granted else {throw FlightFault.microphone}
         fresh()
         begin(test:false,fromControl:true,path:FlightPath(start:received))
         // Keep the recording intent alive through the system decision and
