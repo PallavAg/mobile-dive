@@ -31,6 +31,9 @@ struct SettingsPage: View {
     @State private var alerts: UNAuthorizationStatus?
     @State private var choosing = false
     @State private var mix = RouterSetup.saved
+    #if DIVE_CONTROLS
+    @AppStorage(ControlVPN.key) private var switchVPN = ControlVPN.defaultValue
+    #endif
     /// iOS hasn't asked yet, or hasn't said.
     private var unknown: Bool { alerts == nil || alerts == .notDetermined }
 
@@ -57,6 +60,13 @@ struct SettingsPage: View {
                     action: AppSettings.notifications)
             }
             SettingsVoice()
+            #if DIVE_CONTROLS
+            FlightSection(title: "Control Center",
+                footer: "Starting a call can disconnect your other VPN. You may need to reconnect it yourself.") {
+                Switch(title: "Allow VPN switching", note: "Use Mobile Dive Local after you approve sharing",
+                    icon: "network", hue: .sky, on: $switchVPN)
+            }
+            #endif
             FlightSection {
                 KeyboardChoice()
                 DisclosureGroup { Text(ActionButton.steps) } label: {

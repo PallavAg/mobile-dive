@@ -22,6 +22,11 @@ import Foundation
         check(diagnostic("screen", -1) == nil, "owner stop is not a failure")
         check(diagnostic("screen", -2) == "SCStream -2", "screen error keeps only its code")
         check(diagnostic("private domain", -1) == "other stream error -1", "same code from another domain")
+        try VoiceCapture.check()
+        let steps:[CaptureStep] = [.category,.activate,.microphone,.screen,.stream]
+        check(Set(steps.map{$0.message(-3802)}).count == steps.count,"each start failure has a distinct message")
+        check(steps.allSatisfy{$0.message(-3802).contains("(-3802)")},"keep the signed system code")
+        check(!CaptureStep.stream.message(-3802).contains("microphone"),"screen failures don't blame the mic")
         poses()
         plans()
         pictures()

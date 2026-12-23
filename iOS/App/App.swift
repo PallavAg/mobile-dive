@@ -1,8 +1,13 @@
 import SwiftUI
 
 @main struct FlightApp: App {
+    #if DIVE_CONTROLS
+    @StateObject private var check = ControlHost.setup
+    @StateObject private var live = ControlHost.live
+    #else
     @StateObject private var check = FlightModel()
     @StateObject private var live = FlightLive()
+    #endif
     @ViewBuilder private var root: some View {
         #if DEBUG
         if let kind = SelfCheck.requested { SelfCheckView(kind: kind, model: check, live: live) }
@@ -17,6 +22,11 @@ import SwiftUI
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) {
                     _ in live.foreground()
                 }
+                #if DIVE_CONTROLS
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+                    live.controls.publish()
+                }
+                #endif
                 .onReceive(
                     NotificationCenter.default.publisher(
                         for: UIApplication.protectedDataWillBecomeUnavailableNotification)

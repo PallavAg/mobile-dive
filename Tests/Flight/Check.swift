@@ -165,7 +165,8 @@ import XCTest
         app.navigationBars["Sees and taps"].buttons.firstMatch.tap()
         button(app, "ai.advanced").tap()
         button(app, "ai.model.test").tap()
-        visible(app, "Hit the target in 1.2 s.")
+        let elapsed = 1.2.formatted(.number.precision(.fractionLength(1)))
+        visible(app, "Hit the target in \(elapsed) s.")
         capture(app, "ai-advanced")
         // Half a sentence of JSON is left out rather than sent.
         let json = app.descendants(matching: .any)["ai.json"].firstMatch
