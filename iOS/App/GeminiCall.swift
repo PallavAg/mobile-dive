@@ -274,6 +274,8 @@ import Foundation
         var expected = view
         // What the screen looked like when a finger last came down, and where.
         var touched: Touch?
+        // Typing changes the screen too, so what follows it allows for more.
+        var acted = false
         let began = now
         var start = now, limit = 0.0, failed = false, ignored = false
         for (call, planned) in batch {
@@ -315,11 +317,13 @@ import Foundation
                         let place = await correct(CGPoint(x: x, y: y), words)
                         move = .tap(place.x, place.y)
                     }
+                    var name = call.args["target"] as? String ?? ""
                     for index in 0...next.count {
                         done = index
                         if index > 0 {
                             let place = try await find(next[index - 1], call.id, expected, after: touched, since: start)
                             move = .tap(place.x, place.y)
+                            name = next[index - 1]
                             seen = Seen(image: capture?.latestFrame, current: true, at: now, arrival: now)
                         }
                         let gestures = move.steps, leaves = gestures.contains(where: \.navigation)
@@ -335,12 +339,13 @@ import Foundation
                             }
                             // The app may have changed since the one before it.
                             try check(call, seen, scrolls: call.name == "scroll")
-                            if case .tap(let x, let y) = gesture, let why = outdated(x, y, on: seen.image, first: touched == nil) { throw Refused(words: why) }
-                            if case .tap(let x, let y) = gesture { touched = Touch(outline: self.seen, point: CGPoint(x: x, y: y)) } else if leaves { touched = nil }
+                            if case .tap(let x, let y) = gesture, let why = outdated(x, y, on: seen.image, first: !acted) { throw Refused(words: why) }
+                            if case .tap(let x, let y) = gesture { touched = Touch(outline: self.seen, point: CGPoint(x: x, y: y), words: name) } else if leaves { touched = nil }
                             guard gesture.valid, try await perform?(gesture) == true else {
                                 throw Refused(words: call.name == "open_app" ? "No app opened under that name. Try search." : "The step may not have arrived. Check the screen before trying again.")
                             }
                             busyAt = now
+                            acted = !leaves
                             if case .drag = gesture { movedAt = now }
                         }
                         start = now
@@ -380,7 +385,7 @@ import Foundation
         guard active else { return }
         try? await post(GeminiWire.results(open().map { ($0.call, $0.response.merging(["note": "The screen can't be shown right now. Wait for the next picture."]) { $1 }) }))
     }
-    private struct Touch { let outline: [UInt8], point: CGPoint }
+    private struct Touch { let outline: [UInt8], point: CGPoint, words: String }
     /// The middle of the words when the place is on or right beside them. A
     /// switch at the other end of the row stays where it is.
     private func correct(_ point: CGPoint, _ words: String) async -> CGPoint {
@@ -407,7 +412,10 @@ import Foundation
                 look()
                 if changedAt == changed {
                     // The button that was just tapped, on a page that hasn't reacted yet.
-                    again = touch.map { touch in !ScreenPatch.differs(touch.outline, seen) && places.contains { $0.insetBy(dx: -0.05, dy: -0.03).contains(touch.point) } } ?? false
+                    again = touch.map { touch in
+                        !ScreenPatch.differs(touch.outline, seen) &&
+                            (GeminiFinder.same(touch.words, words) || places.contains { $0.insetBy(dx: -0.05, dy: -0.03).contains(touch.point) })
+                    } ?? false
                     if again { continue }
                     if places.count == 1 { return CGPoint(x: places[0].midX, y: places[0].midY) }
                     if places.count > 1 { throw Refused(words: "\"\(words)\" is there \(places.count) times. Tap it by x and y.") }

@@ -30,6 +30,8 @@ enum GeminiVault { static func read() -> String? { nil } }
     ]
     /// A tap's effect on the page, for a phone that does more than show it.
     var tapped: ((CGPoint) -> Void)?
+    /// Typing's effect on the page, and how light the page is after it.
+    var typed: ((Double) -> Void)?, shade = 0.97
     /// Draws an opened app itself. True when it did.
     var onOpen: ((String) -> Bool)?
     init(_ url: URL, models: [String] = GeminiWire.models) {
@@ -63,6 +65,7 @@ enum GeminiVault { static func read() -> String? { nil } }
     private func act(_ gesture: Gesture) async -> Bool {
         if case .text(let words) = gesture, !words.utf8.allSatisfy({ (32...126).contains($0) }) { return false }
         done.append(gesture)
+        if case .text = gesture { typed?(shade) }
         var target: String?
         if case .open(let name) = gesture { target = ["Calculator": "calculator", "Messages": "chat", "Settings": "settings"][name]; if target == nil { return false } }
         if gesture == .home { target = "home" }

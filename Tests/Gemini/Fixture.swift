@@ -6,10 +6,10 @@ import Foundation
 enum Fixture {
     static let width = 704, height = 1536
     struct Button { let text: String; let x, y: Double; var size: CGFloat = 34 }
-    static func screen(_ buttons: [Button], shift: Double = 0, stripes: Bool = false, spinner: Int? = nil) -> CGImage {
+    static func screen(_ buttons: [Button], shift: Double = 0, stripes: Bool = false, spinner: Int? = nil, shade: Double = 0.97) -> CGImage {
         let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                           space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-        c.setFillColor(CGColor(gray: 0.97, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        c.setFillColor(CGColor(gray: shade, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: width, height: height))
         if stripes {
             for row in 0..<14 where row % 2 == 0 {
                 c.setFillColor(CGColor(gray: 0.45, alpha: 1))

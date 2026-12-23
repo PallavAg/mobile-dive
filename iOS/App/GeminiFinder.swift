@@ -8,6 +8,7 @@ import Vision
 enum GeminiFinder {
     /// Single letters and digits are often misread, so they need coordinates.
     static func usable(_ words: String) -> Bool { plain(words).count >= 2 }
+    static func same(_ a: String, _ b: String) -> Bool { plain(a) == plain(b) }
     private static func plain(_ text: String) -> String {
         text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: " .…:：›>"))
     }

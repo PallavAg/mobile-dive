@@ -170,7 +170,8 @@ final class FakeGemini: @unchecked Sendable {
             phone.capture.latestFrame = Fixture.screen([.init(text: ["First page", "Something else here", "All done now"][n], x: 0.5, y: 0.3, size: 60), .init(text: ["Next", "Next", "Finish"][n], x: 0.5, y: 0.85)])
             phone.capture.lastFrameAt = ProcessInfo.processInfo.systemUptime
         }
-        for (wait, target) in [(0, "Next"), (60, "Next"), (300, "Next"), (800, "Next"), (1600, "Next"), (1600, "the blue continue button")] {
+        // The last one is tapped at the edge of a wide button, away from its words.
+        for (wait, target, x) in [(0, "Next", 500), (60, "Next", 500), (300, "Next", 500), (800, "Next", 500), (1600, "Next", 500), (1600, "the blue continue button", 500), (1800, "Next", 850)] {
             var on = 0, hits = [Int]()
             // A page of the round before may still be on its way.
             try await Task.sleep(for: .milliseconds(1200))
@@ -182,7 +183,7 @@ final class FakeGemini: @unchecked Sendable {
                 let next = on + 1
                 Task { try? await Task.sleep(for: .milliseconds(wait)); on = next; page(next) }
             }
-            let walk = await google.ask([tap(500, 850, ["target": target, "next": ["next", "Finish"]])], wait: 9)!
+            let walk = await google.ask([tap(x, 850, ["target": target, "next": ["next", "Finish"]])], wait: 9)!
             // After 1.2 s without any move, another word is left to Gemini.
             let all = wait < 1200
             expect(hits == (all ? [0, 1, 2] : [0, 1]) && (walk.results[0]["result"] != nil) == all, "\(wait) ms: \(hits) \(walk.results)")
@@ -270,6 +271,22 @@ final class FakeGemini: @unchecked Sendable {
         let down = ("scroll", ["direction": "down", "amount": "half"] as [String: Any]), swiped = phone.done.count
         let page = await google.ask([down, down, tap(200, 620)])!
         expect(page.results.map { $0["error"] == nil } == [true, true, false] && phone.done.count == swiped + 2, "\(page.results)")
+        // Text typed just before a tap may change the spot a little, not a lot.
+        phone.typed = { shade in
+            phone.capture.latestFrame = Fixture.screen([.init(text: "Search", x: 0.5, y: 0.1)], shade: shade)
+            phone.capture.lastFrameAt = ProcessInfo.processInfo.systemUptime
+        }
+        for (shade, lands) in [(0.77, true), (0.5, false)] {
+            phone.capture.latestFrame = Fixture.screen([.init(text: "Search", x: 0.5, y: 0.1)])
+            phone.capture.lastFrameAt = ProcessInfo.processInfo.systemUptime
+            try await Task.sleep(for: .milliseconds(1600))
+            phone.shade = shade
+            let entry = await google.ask([("type_text", ["text": "hi"]), tap(500, 600)])!
+            expect((entry.results[1]["error"] == nil) == lands, "a tap after typing, shade \(shade): \(entry.results)")
+        }
+        phone.typed = nil
+        phone.put("home")
+        try await Task.sleep(for: .milliseconds(1600))
         // The same step sent twice runs once and gets the same answer.
         let once = phone.done.count
         for _ in 0..<2 {
