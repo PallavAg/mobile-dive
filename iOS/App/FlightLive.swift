@@ -51,6 +51,8 @@ import AVFAudio
     private let microphone=MicRoute()
     /// The app Skydive opened last, while it is still the one in front.
     private var lastApp:String?
+    /// The process in front before the owner came here.
+    private var outside:Int32=0
     private var link:FlightPath?
     private var restoreData=false
     private var connector:FlightConnector?
@@ -147,8 +149,11 @@ import AVFAudio
     /// Back to where Skydive was working, once the owner has answered here.
     private func goBack(){
         guard phase == .live,app.applicationState == .active,let driver else {return}
-        let place=lastApp
-        Task {_=await driver.issue(place==nil ? .home:.open("App"),app:place,before:now+3)}
+        let app=lastApp,pid=outside
+        Task {
+            if let app {_=await driver.issue(.open("App"),app:app,before:now+3)}
+            else {await driver.bringBack(pid)}
+        }
     }
     /// Without notifications there is no other way to show a question.
     private func comeForward() async {
@@ -250,7 +255,7 @@ import AVFAudio
         phase = .waking;status="Starting the local connection…";fault=nil;lastAnswer=nil
         retiredReads.removeAll();recoveryCount=0
         pending=false;taps=0;events=0;switches=0;frames=0;rejected=0;latencies=[];activeSeconds=0
-        ask=nil;stranger=nil;stuck=false;spoken=0;rejoins=0;lastApp=nil
+        ask=nil;stranger=nil;stuck=false;spoken=0;rejoins=0;lastApp=nil;outside=0
         launched=now;started=0;lastContext=0;arriving=0;tapped=0;lastAudit=0;revision=0;pid=0
         audit("opening")
         app.isIdleTimerDisabled=test // Auto-Lock would end a download or check.
@@ -745,7 +750,7 @@ import AVFAudio
         guard tunnel?.connected==true else {throw FlightFault.vpnLost}
         guard capture.latestFrame != nil,now-capture.lastAudioAt<1.6 else {throw FlightFault.noMedia}
         recovery.restored();recoveryCount=0
-        pid=top;revision=1;changed=boundary;lastContext=now;started=now;lineUp=now
+        pid=top;outside=top;revision=1;changed=boundary;lastContext=now;started=now;lineUp=now
         askedAt=now;renewedAt=now
         phase = .live;status=""
         activity.connected()
@@ -772,6 +777,7 @@ import AVFAudio
         let own=ProcessInfo.processInfo.processIdentifier
         if top != own,pid != own,now>=arriving {lastApp=nil}
         pid=top
+        if top != own,!stuck {outside=top}
         // The switch that asked for this app already began a new view.
         guard force || now>=arriving else {return}
         revision &+= 1;changed=start
@@ -910,7 +916,11 @@ import AVFAudio
         try check(id)
         guard sent == .sent else {arriving=0;rejected+=1;return false}
         events+=1
-        if case .tap=command {tapped=now;taps+=1;latencies.append(Int(1000*(now-origin)))}
+        switch command {
+        case .tap:tapped=now;taps+=1;latencies.append(Int(1000*(now-origin)))
+        case .hold:tapped=now;taps+=1
+        default:break
+        }
         guard command.navigation else {return true}
         lastApp=requested
         switches+=1
