@@ -86,6 +86,8 @@ enum RouterProbe {
     // target does not include this file or any launch-argument handlers.
     init() {
         let args = ProcessInfo.processInfo.arguments
+        // Setup left unfinished by an earlier test starts a check by itself.
+        if args.contains("--test-not-found") { UserDefaults.standard.set(true, forKey: "flight.completedSetup") }
         guard let idx = args.firstIndex(of: "--test-preview"), args.indices.contains(idx + 1) else { return }
         let state = args[idx + 1]
         let completed = ["ready", "warming", "sharing", "listening", "question", "asking", "reply", "interrupted"].contains(state)
