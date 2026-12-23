@@ -1,0 +1,44 @@
+# Optional Control Center button. The base project keeps its two targets.
+include: [project.yml]
+targets:
+  MobileDive:
+    dependencies:
+      - target: DiveControls
+        embed: true
+    entitlements:
+      path: Controls.entitlements
+      properties:
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+        keychain-access-groups:
+          - "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"
+          - "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).Controls"
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: Controls.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DIVE_FLIGHT DIVE_CONTROLS"
+    info:
+      properties:
+        DiveControlGroup: $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).Controls
+        NSSupportsLiveActivities: true
+  DiveControls:
+    type: app-extension
+    platform: iOS
+    sources: [Controls, App/CallControl.swift]
+    info:
+      path: ControlsInfo.plist
+      properties:
+        CFBundleDisplayName: Mobile Dive
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        DiveControlGroup: $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.pallavag.skydive.live.Controls
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DIVE_CONTROL_EXTENSION"
+        SKIP_INSTALL: YES
+    dependencies:
+      - sdk: Security.framework
+      - sdk: WidgetKit.framework

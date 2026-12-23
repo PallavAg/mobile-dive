@@ -8,6 +8,9 @@ swiftc -parse-as-library iOS/App/{LaunchName,Channel,PilotAction,TypingLayout,Fl
 "$work/check"
 swiftc -parse-as-library iOS/App/{LaunchName,Channel,TypingLayout,FlightPolicy,PhoneMove,RouterSetup,RouterModels}.swift Tests/Flight/Moves.swift -o "$work/moves"
 "$work/moves"
+swiftc -swift-version 5 -parse-as-library -D DIVE_CONTROLS \
+    iOS/App/{StartAction,CallControl,StartGate}.swift Tests/Flight/Control.swift -o "$work/controls"
+"$work/controls"
 # Build 23 crashed on every notification tap. The async form of this callback
 # finishes off the main thread, and iOS ends an app that does that.
 if grep -A2 'didReceive response' iOS/App/SessionNotices.swift | grep -q async; then

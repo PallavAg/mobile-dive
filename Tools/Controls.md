@@ -1,0 +1,50 @@
+# Mobile Dive in Control Center
+
+Follow [Development](../Docs/Development.md) for the toolchain and signing.
+Use the same base bundle identifier for the app, its local route and the
+control extension in `iOS/Controls.yml`. Run `DIVE_CONTROLS=1 make prepare`
+and open `build/TestFlight/controls/MobileDive.xcodeproj`. Sign the three
+targets and build the MobileDive scheme. The app embeds both extensions.
+The default `make prepare` still generates the two-target project.
+
+Keep the Skydive symbol in the extension's asset catalog. Its three source
+glyphs (`Ultralight-S`, `Regular-S` and `Black-S`) let iOS interpolate the
+requested size and weight. A single `Regular-M` glyph compiled and appeared
+in a Mac preview but left the button blank in Control Center on iOS 27.2.
+Check the gallery and the installed button after closing and reopening
+Control Center. Neither check requires starting a call.
+
+Finish setup in Mobile Dive first, including the local VPN, sign-in and
+microphone permission. Allow Live Activities for Mobile Dive. On trusted
+Wi-Fi, open Control Center, tap **+ → Add a Control** and choose **Mobile Dive**.
+
+1. Start on the Home Screen or a screen you are comfortable sharing. Tap
+   the control and dismiss Control Center if it stays open.
+2. Turn on the microphone and choose **Share Entire Screen** in the system
+   panel. Canceling here leaves the local connection and voice service off.
+3. Wait for the timer in the Live Activity before speaking. The call starts
+   on the current screen. Your selected service receives your display and
+   voice. Stop before opening sensitive information.
+4. Stop with the control, the Live Activity or the system sharing indicator.
+
+The authenticated intent runs in the main app process in the background.
+If Mobile Dive itself is in front, its normal start flow handles the request.
+Use the app for initial permissions and connection repair. If another VPN
+cannot carry the local connection, the button stops with MD-32 by default.
+**Settings → Control Center → Allow VPN switching** lets iOS switch to the
+previously approved Mobile Dive Local profile after sharing is confirmed.
+Traffic can then travel outside the previous VPN until you reconnect it.
+
+With **Speak replies** enabled and the local voice downloaded, the control
+prepares playback before the system panel takes focus. This output-only
+session mixes with other audio. The microphone comes exclusively from the
+approved screen share. The connection requires both a frame and microphone
+samples. Canceling releases the player and its audio session.
+
+Paradee speaks English, French, Spanish and Hindi. Other languages use
+the system synthesizer. The system voice is also a fallback when iOS
+declines background audio activation or the local voice is unavailable.
+
+The control uses its own Keychain group for call status. The Live Activity
+shows only connection state and time. The control uses the same keyboard
+layout and input protections as a call started in the app.
