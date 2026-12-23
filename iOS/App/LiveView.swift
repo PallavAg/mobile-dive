@@ -26,6 +26,7 @@ struct LiveView: View {
         case settings = "Settings"
         case help = "How it works"
         case router = "OpenRouter"
+        case gemini = "Gemini"
         var id: String { rawValue }
     }
 
@@ -83,7 +84,7 @@ struct LiveView: View {
                             pendingCheck = false
                             model.dismissError()
                             completedSetup = true
-                        }, test: { showTest = true }, router: { sheet = .router })
+                        }, test: { showTest = true }, router: { sheet = model.brain == .gemini ? .gemini : .router })
                 } else {
                     if settled { MakerLinks().padding(.top, 12) }
                     ScrollView {
@@ -127,7 +128,7 @@ struct LiveView: View {
                 switch panel {
                 case .settings:
                     SettingsPage(
-                        paired: setup.paired, signedIn: model.signedIn, canSignIn: setup.paired && (model.readyForLogin || model.brain.routed),
+                        paired: setup.paired, signedIn: model.signedIn, canSignIn: setup.paired && (model.readyForLogin || model.brain != .skydive),
                         brain: model.brain, use: model.use,
                         go: { step in
                             afterSheet = step
@@ -140,6 +141,12 @@ struct LiveView: View {
                         sheet = nil
                     }, paste: { key in
                         let trouble = await model.connect(key: key)
+                        if trouble == nil { sheet = nil }
+                        return trouble
+                    }, close: { sheet = nil })
+                case .gemini:
+                    GeminiPage(paste: { key in
+                        let trouble = await model.connect(key: key, to: .gemini)
                         if trouble == nil { sheet = nil }
                         return trouble
                     }, close: { sheet = nil })
@@ -414,12 +421,14 @@ struct LiveView: View {
         } else if shouldCheck {
             primary("Check connection", icon: "checkmark.circle", id: "verify", perform: model.checkConnection)
         } else if !model.signedIn {
-            primary("Connect \(model.brain.account)", icon: "arrow.up.right", id: "connect") { model.signIn() }
+            primary("Connect \(model.brain.account)", icon: "arrow.up.right", id: "connect") {
+                if model.brain == .gemini { sheet = .gemini } else { model.signIn() }
+            }
         } else if micDenied {
             primary("Open Settings", icon: "gearshape", id: "microphone", perform: AppSettings.open)
         } else {
             Button(action: model.start) {
-                Label(interrupted ? "Try again" : model.brain.routed ? "Start talking" : "Start Skydive", systemImage: interrupted ? "arrow.clockwise" : "mic.fill")
+                Label(interrupted ? "Try again" : model.brain != .skydive ? "Start talking" : "Start Skydive", systemImage: interrupted ? "arrow.clockwise" : "mic.fill")
             }
             .buttonStyle(FlightButton(large: true)).accessibilityIdentifier("flight.start")
         }
@@ -447,10 +456,10 @@ struct LiveView: View {
             } else if idle && shouldCheck {
                 Text("This check uses a local VPN, which may disconnect yours.")
             } else if idle && !model.signedIn {
-                Text("Independent app. Sign-in may say Codex.")
+                Text(model.brain == .gemini ? "Independent app." : "Independent app. Sign-in may say Codex.")
             } else if idle && !micDenied {
                 Text(model.brain.routed ? "\(RouterSetup.saved.hands.maker) gets your screen and ElevenLabs your voice during a call."
-                    : "OpenAI sees your screen and hears you during a call.")
+                    : "\(model.brain.company) sees your screen and hears you during a call.")
             }
         }.font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(2).frame(maxWidth: 325)
     }
@@ -475,7 +484,7 @@ struct LiveView: View {
             idle, !showTest, page == nil
         else { return }
         switch action {
-        case .signIn: if model.brain.routed { sheet = .router } else { model.signIn() }
+        case .signIn: if model.brain == .gemini { sheet = .gemini } else if model.brain.routed { sheet = .router } else { model.signIn() }
         case .router: model.signIn(.mix)
         case .pair: setup.pair()
         case .guide:

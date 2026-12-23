@@ -41,7 +41,7 @@ struct SettingsPage: View {
                 Status(title: "This iPhone", icon: "iphone", hue: .sky, state: paired ? "Paired" : "Pair", good: paired,
                     id: "settings.pair") { go(.pair) }
                 Button { choosing = true } label: {
-                    FlightRow(title: "Your AI", note: "\(brain.routed ? "Your own mix with \(mix.hands.name)" : "Skydive by OpenAI")", icon: "sparkles", hue: .lilac) { RowArrow() }
+                    FlightRow(title: "Your AI", note: "\(brain == .gemini ? "Gemini Live by Google" : brain.routed ? "Your own mix with \(mix.hands.name)" : "Skydive by OpenAI")", icon: "sparkles", hue: .lilac) { RowArrow() }
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
                 Status(title: LocalizedStringKey(brain.account), icon: "person.fill", hue: .mint, state: signedIn ? "Connected" : "Connect", good: signedIn,
@@ -240,6 +240,7 @@ private struct SettingsPrivacy: View {
         FlightSection(title: "Account and privacy",
             footer: brain.routed
                 ? "What your calls send and cost is under Your AI. Mobile Dive is an independent app."
+                : brain == .gemini ? "Google bills calls to your API key. Mobile Dive is an independent app."
                 : "Calls use your ChatGPT allowance. Mobile Dive is an independent app. Its experimental sign-in may appear as Codex.") {
             Outside(title: "Privacy", note: "What is shared, and with whom", icon: "hand.raised.fill", hue: .lilac,
                 link: URL(string: "https://mobile-dive.web.app/privacy")!)

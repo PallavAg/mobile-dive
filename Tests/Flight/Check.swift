@@ -126,6 +126,19 @@ import XCTest
         button(app,"flight.connect")
         XCTAssertFalse(app.buttons["flight.start"].exists)
     }
+    /// Gemini needs a key of its owner's, and says who gets the screen first.
+    func testConnectingGemini() {
+        let app = open("--test-paired")
+        button(app, "flight.settings").tap()
+        button(app, "settings.brain").tap()
+        button(app, "ai.gemini").tap()
+        button(app, "ai.done").tap()
+        button(app, "flight.account").tap()
+        button(app, "gemini.paste")
+        visible(app, "Google hears you and sees your entire screen, notifications too")
+        capture(app, "gemini")
+        button(app, "gemini.done").tap()
+    }
     /// The choice, what it means and the model behind it have to agree.
     func testChoosingYourAI() {
         let app = open("--test-paired", "--test-signed-in")
@@ -133,6 +146,9 @@ import XCTest
         button(app, "settings.brain").tap()
         visible(app, "OpenAI hears you and sees your screen.")
         capture(app, "ai-skydive")
+        button(app, "ai.gemini").tap()
+        visible(app, "Google hears you and sees your screen.")
+        capture(app, "ai-gemini")
         button(app, "ai.mix").tap()
         visible(app, "Balanced")
         capture(app, "ai-mix")

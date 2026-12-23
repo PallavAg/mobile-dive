@@ -68,6 +68,16 @@ Under Advanced the owner can name any OpenRouter model and change what is sent w
 
 Setup offers both accounts. Connect ChatGPT comes first, and Use OpenRouter instead opens `RouterPage`, which signs in through OpenRouter or takes a key its owner copied, once OpenRouter accepts it.
 
+### Gemini Live
+
+`GeminiCall` is a third `PhoneCall`, with the owner's own Gemini API key. One live model listens, sees and talks, over a WebSocket. It gets the instructions and steps of `PhoneMove`, like the mix, with two differences for a model that is `live`: it speaks its answers instead of calling `reply`, and a tap or an opened app can name what to tap on the pages that follow, in `next`.
+
+- **Pictures.** Google takes [one picture a second](https://ai.google.dev/gemini-api/docs/live-api/capabilities) on the video stream, sent only when the screen changed. The picture of the finished screen travels inside a step's result. Sent beside it, Gemini planned its next taps from how an app usually looks. Steps planned together cost one picture.
+- **`next`.** Asking again takes about half a second to a second. `GeminiFinder` reads the following pages on the phone with Vision instead, waits up to 2.5 seconds for each to react and rest, and stops if the words are missing, there more than once, or another app came to the front. The same reading moves a tap to the middle of the words it names, if they are right beside it.
+- **Limits.** Steps planned before an app switch, a scroll or a failed step are dropped, and so is a tap where the screen changed since the picture. Confirming, saying goodbye and stopping work as with the mix.
+
+If the quota of the first model is used up when a call starts, the next one takes over. The voice Google sends isn't played. Its words take the same way as other answers, including Speak replies. Silence of three seconds after a result gets one reminder.
+
 ### Two screens
 
 An iPhone Duo has an outer and an inner screen, each with its own touch panel. Only one is lit. The panel keeps its own frame when the picture turns, so an open phone held sideways has a picture a quarter turn from its panel.

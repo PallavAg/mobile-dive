@@ -76,13 +76,17 @@ import AVFAudio
     private var app:UIApplication {UIApplication.shared}
     /// Who runs the phone. Changed between calls only.
     @Published private(set) var brain=Brain.chosen
-    private var connected:Bool {brain.routed ? RouterVault.saved : account.signedIn}
+    private var connected:Bool {brain == .gemini ? GeminiVault.saved : brain.routed ? RouterVault.saved : account.signedIn}
     func use(_ next:Brain){
         guard phase == .idle,!signingIn,next != brain else {return}
         Brain.chosen=next;brain=next;signedIn=connected;lastAnswer=nil;dismissError()
     }
     private func dial()->any PhoneCall {
-        brain.routed ? RouterCall(setup:.saved) : PhoneSession()
+        switch brain {
+        case .skydive:PhoneSession()
+        case .mix:RouterCall(setup:.saved)
+        case .gemini:GeminiCall()
+        }
     }
     private var knownPhase="idle"
     init(){
@@ -165,20 +169,20 @@ import AVFAudio
         }
     }
     func cancelSignIn(){auth?.cancel()}
-    /// Saves an OpenRouter key its owner copied and switches to it. Says what was wrong otherwise.
-    func connect(key:String) async -> String? {
+    /// Saves a key its owner copied and switches to it. Says what was wrong otherwise.
+    func connect(key:String,to next:Brain = .mix) async -> String? {
         do {
-            guard try await RouterCatalog.accepts(key) else {return "OpenRouter didn’t accept that key."}
+            guard try await next == .gemini ? GeminiVault.accepts(key) : RouterCatalog.accepts(key) else {return "\(next.company) didn’t accept that key."}
             guard phase == .idle,!signingIn else {return "Finish the call first."}
-            try RouterVault.write(key)
+            if next == .gemini {try GeminiVault.write(key)} else {try RouterVault.write(key)}
         }
-        catch {return (error as? GlideError)?.message ?? "Couldn’t reach OpenRouter. Check your connection."}
-        use(.mix);signedIn=connected;dismissError()
+        catch {return (error as? GlideError)?.message ?? "Couldn’t reach \(next.company). Check your connection."}
+        use(next);signedIn=connected;dismissError()
         return nil
     }
     func signOut(){
         guard !signingIn,phase == .idle else {return}
-        do {if brain.routed {try RouterVault.clear()} else {try account.logout()};signedIn=false;lastAnswer=nil;dismissError()}
+        do {if brain == .gemini {try GeminiVault.clear()} else if brain.routed {try RouterVault.clear()} else {try account.logout()};signedIn=false;lastAnswer=nil;dismissError()}
         catch {explain(.account("Unlock your phone and try again."))}
     }
 
@@ -515,9 +519,9 @@ import AVFAudio
     private func readable(_ e:Error)->FlightFault {
         if let fault=e as? FlightFault {return fault}
         if let problem=e as? FlightAssets.Problem {return problem.fault.traced("\(problem) · \(FlightAssets.source)")}
-        if let glide=e as? GlideError {return glide.account ? .account(glide.message,at:brain.account) : .service(glide.message,by:brain.routed ? "OpenRouter" : "Skydive")}
+        if let glide=e as? GlideError {return glide.account ? .account(glide.message,at:brain.account) : .service(glide.message,by:brain.service)}
         let code=e as NSError
-        return .service("Couldn’t reach \(brain.routed ? "OpenRouter" : "OpenAI").",by:brain.routed ? "OpenRouter" : "Skydive").traced("\(code.domain) \(code.code)")
+        return .service("Couldn’t reach \(brain.company).",by:brain.service).traced("\(code.domain) \(code.code)")
     }
     private func check(_ id:UUID)throws {
         try Task.checkCancellation()

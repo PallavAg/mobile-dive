@@ -26,6 +26,8 @@ To start with one press, choose **Mobile Dive → Start a Call** as the Shortcut
 
 **Without a ChatGPT plan** (experimental), tap **Use OpenRouter instead** and pick your own models under Settings → Your AI. ElevenLabs then hears you, and the maker of your model sees the screen while it works. You pay OpenRouter for what you use.
 
+**With Gemini Live** (experimental), choose it under Settings → Your AI and paste your own Gemini API key. Google then hears you and sees the entire screen, and bills the key. With an unpaid key it may use both to improve its products. It hasn’t been tried on an iPhone yet.
+
 ### When something goes wrong
 
 Every problem shows a code such as **MD-31**, what happened and numbered steps to fix it. Tap **Details** to copy a private report. The [troubleshooting guide](Docs/Troubleshooting.md) has the same codes with more background, and explains how to [keep your own VPN connected](Docs/Troubleshooting.md#keep-your-own-vpn).

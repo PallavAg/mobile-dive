@@ -8,7 +8,7 @@ struct FlightGuide: View {
     @ObservedObject var device: FlightModel
     let finish: () -> Void
     let test: () -> Void
-    /// Opens the page about OpenRouter, the other account that works.
+    /// Opens the page about OpenRouter or Gemini, the other accounts that work.
     let router: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
@@ -56,7 +56,7 @@ struct FlightGuide: View {
             return "Try a tap here, or finish setup and start talking to Skydive."
         }
         if verified {
-            return model.brain.routed ? "Connect OpenRouter to use your own models." : "Connect ChatGPT to use Skydive."
+            return model.brain == .gemini ? "Connect Gemini to use Gemini Live." : model.brain.routed ? "Connect OpenRouter to use your own models." : "Connect ChatGPT to use Skydive."
         }
         return "You’re paired. Let’s make sure Skydive can control your iPhone."
     }
@@ -229,10 +229,10 @@ struct FlightGuide: View {
             button("Finish setup", "finish", action: finish)
         }
     }
-    /// Either account is enough.
+    /// Any one account is enough.
     @ViewBuilder private var accounts: some View {
-        if model.brain.routed {
-            button("Connect OpenRouter", "connect", action: router)
+        if model.brain != .skydive {
+            button("Connect \(model.brain.account)", "connect", action: router)
             other("Use ChatGPT instead") { model.signIn(.skydive) }
         } else {
             button("Connect ChatGPT", "connect") { model.signIn() }

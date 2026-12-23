@@ -53,7 +53,7 @@ enum RouterProbe {
     @Published var phase: SoloPhase = .idle
     @Published var brain = Brain.skydive
     func use(_ next: Brain) { brain = next }
-    func connect(key: String) async -> String? { "OpenRouter didn’t accept that key." }
+    func connect(key: String, to next: Brain = .mix) async -> String? { "\(next.company) didn’t accept that key." }
     @Published var signedIn = ProcessInfo.processInfo.arguments.contains("--test-signed-in")
     @Published var signingIn = false
     @Published var fault: FlightFault? = ProcessInfo.processInfo.arguments.contains("--test-error") ? .vpnLost : nil

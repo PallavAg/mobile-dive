@@ -13,9 +13,10 @@ struct YourAIPage: View {
             VStack(spacing: 10) {
                 Choice(title: "Skydive", note: "On your ChatGPT plan", chosen: brain == .skydive, id: "ai.skydive") { use(.skydive) }
                 Choice(title: "Your own mix", note: "On OpenRouter. Experimental", chosen: brain == .mix, id: "ai.mix") { use(.mix) }
+                Choice(title: "Gemini Live", note: "On your Gemini API key. Experimental", chosen: brain == .gemini, id: "ai.gemini") { use(.gemini) }
             }
             if brain == .mix { MixSections(setup: $setup) } else {
-                Text("OpenAI hears you and sees your screen.").modifier(SmallPrint())
+                Text("\(brain.company) hears you and sees your screen.").modifier(SmallPrint())
             }
         }
         .onChange(of: setup) { _, next in RouterSetup.saved = next }
