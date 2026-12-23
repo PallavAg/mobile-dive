@@ -1,4 +1,4 @@
-# Optional Control Center button. The base project keeps its two targets.
+# Default build. DIVE_CONTROLS=0 uses project.yml on its own.
 include: [project.yml]
 targets:
   MobileDive:
@@ -35,6 +35,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
+        TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: io.github.pallavag.skydive.live.Controls
         APPLICATION_EXTENSION_API_ONLY: YES
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DIVE_CONTROL_EXTENSION"

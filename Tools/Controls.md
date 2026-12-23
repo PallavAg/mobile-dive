@@ -1,11 +1,14 @@
 # Mobile Dive in Control Center
 
-Follow [Development](../Docs/Development.md) for the toolchain and signing.
-Use the same base bundle identifier for the app, its local route and the
-control extension in `iOS/Controls.yml`. Run `DIVE_CONTROLS=1 make prepare`
-and open `build/TestFlight/controls/MobileDive.xcodeproj`. Sign the three
-targets and build the MobileDive scheme. The app embeds both extensions.
-The default `make prepare` still generates the two-target project.
+Follow [Development](../Docs/Development.md) for the toolchain and first build.
+`make prepare` includes the Control Center button and Live Activity by default.
+Open `build/TestFlight/src/MobileDive.xcodeproj`, sign all three targets and
+build the MobileDive scheme. For a fork, use the app's bundle identifier
+with the `.Controls` suffix for DiveControls in `iOS/Controls.yml`.
+
+To build just the app and VPN extension, run `DIVE_CONTROLS=0 make prepare`.
+Both configurations generate the same project path. Use the same
+`DIVE_CONTROLS=0` setting when running `Tests/Flight/archive.py` for that build.
 
 Keep the Skydive symbol in the extension's asset catalog. Its three source
 glyphs (`Ultralight-S`, `Regular-S` and `Black-S`) let iOS interpolate the

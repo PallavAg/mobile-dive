@@ -3,9 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 repo="$PWD"
 d="$repo/build/TestFlight"
-case "${DIVE_CONTROLS:-0}" in
-    0) src="$d/src"; spec=project.yml ;;
-    1) src="$d/controls"; spec=Controls.yml ;;
+src="$d/src"
+case "${DIVE_CONTROLS:-1}" in
+    0) spec=project.yml ;;
+    1) spec=Controls.yml ;;
     *) echo 'DIVE_CONTROLS must be 0 or 1' >&2; exit 2 ;;
 esac
 vendor="$repo/iOS/Vendor"
