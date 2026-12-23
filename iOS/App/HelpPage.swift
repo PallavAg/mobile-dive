@@ -29,6 +29,7 @@ struct HelpPage: View {
             }
             FlightSection(title: "Good to know") {
                 HelpTopic(title: "Action button", icon: "button.programmable", hue: .mint, words: "\(ActionButton.steps)")
+                HelpTopic(title: "Control Center", icon: "switch.2", hue: .sky, words: "\(ControlButton.steps)")
                 HelpTopic(title: "What OpenAI receives", icon: "eye.fill", hue: .lilac,
                     words: "Your entire screen and your voice during a call, including app switches and notifications. Skydive can also control this iPhone until the call ends. Keep sensitive information offscreen.")
                 HelpTopic(title: "Pairing", icon: "link", hue: .sky,
