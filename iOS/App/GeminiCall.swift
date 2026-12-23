@@ -317,13 +317,14 @@ import Foundation
                         let place = await correct(CGPoint(x: x, y: y), words)
                         move = .tap(place.x, place.y)
                     }
-                    var name = call.args["target"] as? String ?? ""
+                    // What each tap of this step is on.
+                    var names = ([call.args] + (call.args["then"] as? [[String: Any]] ?? [])).map { $0["target"] as? String ?? "" }
                     for index in 0...next.count {
                         done = index
                         if index > 0 {
                             let place = try await find(next[index - 1], call.id, expected, after: touched, since: start)
                             move = .tap(place.x, place.y)
-                            name = next[index - 1]
+                            names = [next[index - 1]]
                             seen = Seen(image: capture?.latestFrame, current: true, at: now, arrival: now)
                         }
                         let gestures = move.steps, leaves = gestures.contains(where: \.navigation)
@@ -331,7 +332,7 @@ import Foundation
                             // Opening an app doesn't depend on what is on the screen.
                             seen = Seen(image: nil, current: true, at: now, arrival: seen.arrival)
                         }
-                        for gesture in gestures {
+                        for (turn, gesture) in gestures.enumerated() {
                             if !gesture.navigation {
                                 // Nothing was sent yet, so waiting for a repair is safe.
                                 let end = now + 6
@@ -340,7 +341,7 @@ import Foundation
                             // The app may have changed since the one before it.
                             try check(call, seen, scrolls: call.name == "scroll")
                             if case .tap(let x, let y) = gesture, let why = outdated(x, y, on: seen.image, first: !acted) { throw Refused(words: why) }
-                            if case .tap(let x, let y) = gesture { touched = Touch(outline: self.seen, point: CGPoint(x: x, y: y), words: name) } else if leaves { touched = nil }
+                            if case .tap(let x, let y) = gesture { touched = Touch(outline: self.seen, point: CGPoint(x: x, y: y), words: turn < names.count ? names[turn] : "") } else if leaves { touched = nil }
                             guard gesture.valid, try await perform?(gesture) == true else {
                                 throw Refused(words: call.name == "open_app" ? "No app opened under that name. Try search." : "The step may not have arrived. Check the screen before trying again.")
                             }

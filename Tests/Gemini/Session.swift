@@ -188,6 +188,18 @@ final class FakeGemini: @unchecked Sendable {
             let all = wait < 1200
             expect(hits == (all ? [0, 1, 2] : [0, 1]) && (walk.results[0]["result"] != nil) == all, "\(wait) ms: \(hits) \(walk.results)")
         }
+        // The same for the last of several taps in one step.
+        var late = false, turned = [Bool]()
+        try await Task.sleep(for: .milliseconds(1200))
+        page(0)
+        try await Task.sleep(for: .milliseconds(1200))
+        phone.tapped = { p in
+            turned.append(late)
+            guard p.y > 0.8, !late else { return }
+            Task { try? await Task.sleep(for: .milliseconds(1800)); late = true; page(1) }
+        }
+        let both = await google.ask([tap(200, 600, ["target": "Agree", "then": [["target": "Next", "x": 850, "y": 850]], "next": ["Next"]])], wait: 9)!
+        expect(turned == [false, false, true] && both.results[0]["result"] != nil, "after two taps: \(turned) \(both.results)")
         phone.tapped = nil
         _ = await google.ask([("open_app", ["name": "Settings"])])!
         let lost = phone.done.count
