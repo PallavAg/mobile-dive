@@ -8,10 +8,10 @@ import ActivityKit
 #endif
 
 enum CallDestination: String, AppEnum {
-    case start, stop
+    case start, stop, refresh
     static var typeDisplayRepresentation: TypeDisplayRepresentation { "Mobile Dive call" }
     static var caseDisplayRepresentations: [Self: DisplayRepresentation] {
-        [.start: "Start a Call", .stop: "Stop Call"]
+        [.start: "Start a Call", .stop: "Stop Call", .refresh: "Refresh Call Status"]
     }
 }
 
@@ -108,50 +108,163 @@ struct DiveCallAttributes: ActivityAttributes {
 #endif
 #endif
 
-/// The control's own Keychain group only holds the phase and its expiry.
+/// The control's Keychain group holds the phase, its time and a one-byte
+/// marker while waiting for the extension to read the end of a call.
 /// It cannot read the app's credentials.
 enum CallControl: String, Codable, Sendable {
-    case idle, starting, live
+    case idle, starting, live, stopping
     static let kind = "MobileDive.Call"
 
-    private struct Snapshot: Codable {
-        let phase: CallControl
-        let time: Date
+    var action: CallDestination {
+        switch self {
+        case .idle: return .start
+        case .starting, .live: return .stop
+        case .stopping: return .refresh
+        }
     }
 
-    private static var key: [String: Any]? {
+    struct Snapshot: Codable {
+        let phase: CallControl
+        let time: Date
+
+        // Limit stale state if the process dies without finishing. Startup
+        // has a 170 s watchdog and a live call renews once a minute.
+        func value(at now: Date) -> CallControl {
+            let lifetime: TimeInterval
+            switch phase {
+            case .idle: return .idle
+            case .starting: lifetime = 180
+            case .live: lifetime = 90
+            case .stopping: lifetime = 15
+            }
+            return (0..<lifetime).contains(now.timeIntervalSince(time)) ? phase : .idle
+        }
+    }
+
+    private static func key(_ account: String = "phase") -> [String: Any]? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "DiveControlGroup") as? String,
               !group.isEmpty else { return nil }
         return [kSecClass as String: kSecClassGenericPassword,
                 kSecAttrAccessGroup as String: group,
-                kSecAttrService as String: kind, kSecAttrAccount as String: "phase",
+                kSecAttrService as String: kind, kSecAttrAccount as String: account,
                 kSecAttrSynchronizable as String: false]
     }
 
     static func read() -> Self {
-        guard var query = key else { return .idle }
+        guard var query = key() else { return .idle }
         query[kSecReturnData as String] = true
         var value: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &value) == errSecSuccess,
-              let data = value as? Data, let status = try? JSONDecoder().decode(Snapshot.self, from: data),
-              (0..<660).contains(-status.time.timeIntervalSinceNow) else { return .idle }
-        return status.phase
+        let result = SecItemCopyMatching(query as CFDictionary, &value)
+        // Acknowledge a real idle read, never a locked Keychain or an
+        // expired snapshot. The extension cannot overwrite a newer phase.
+        #if DIVE_CONTROL_EXTENSION
+        if result == errSecItemNotFound, let pending = key("awaiting-idle") {
+            SecItemDelete(pending as CFDictionary)
+        }
+        #endif
+        guard result == errSecSuccess,
+              let data = value as? Data, let status = try? JSONDecoder().decode(Snapshot.self, from: data)
+        else { return .idle }
+        return status.value(at: Date())
     }
 
     #if !DIVE_CONTROL_EXTENSION
-    func publish(refreshOnly: Bool = false) {
-        guard let query = Self.key else { return }
+    // The marker holds one constant byte. Only the provider clears it
+    // after reading idle. No activity history is kept.
+    static func requestIdleRead() -> Bool {
+        guard var query = key("awaiting-idle") else { return false }
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        query[kSecValueData as String] = Data([1])
+        let status = SecItemAdd(query as CFDictionary, nil)
+        return status == errSecSuccess || status == errSecDuplicateItem
+    }
+
+    static func idleWasRead() -> Bool {
+        guard let query = key("awaiting-idle") else { return false }
+        return SecItemCopyMatching(query as CFDictionary, nil) == errSecItemNotFound
+    }
+
+    func save() -> Bool {
+        guard let query = Self.key() else { return false }
         if self == .idle {
-            SecItemDelete(query as CFDictionary)
-        } else if let data = try? JSONEncoder().encode(Snapshot(phase: self, time: Date())) {
-            let fields: [String: Any] = [kSecValueData as String: data,
-                kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-            if SecItemUpdate(query as CFDictionary, fields as CFDictionary) == errSecItemNotFound {
-                SecItemAdd(query.merging(fields) { _, new in new } as CFDictionary, nil)
-            }
+            let status = SecItemDelete(query as CFDictionary)
+            return status == errSecSuccess || status == errSecItemNotFound
         }
-        if !refreshOnly { ControlCenter.shared.reloadControls(ofKind: Self.kind) }
+        guard let data = try? JSONEncoder().encode(Snapshot(phase: self, time: Date())) else { return false }
+        let fields: [String: Any] = [kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+        let status = SecItemUpdate(query as CFDictionary, fields as CFDictionary)
+        guard status == errSecItemNotFound else { return status == errSecSuccess }
+        return SecItemAdd(query.merging(fields) { _, new in new } as CFDictionary, nil) == errSecSuccess
     }
     #endif
 }
+
+#if DIVE_CONTROLS
+/// A single writer handles calls from every entry point. Setup and local
+/// connection checks never turn the button into a call cancellation action.
+@MainActor final class CallControlSync {
+    private(set) var state: CallControl = .idle
+    private(set) var pending: Task<Void, Never>?
+    private(set) var awaitingIdle = false
+    private let save: (CallControl) -> Bool
+    private let reload: () -> Void
+    private let requestIdleRead: () -> Bool
+    private let idleWasRead: () -> Bool
+    private let retry: () -> Void
+    private let delays: [Duration]
+
+    init(save: @escaping (CallControl) -> Bool = { $0.save() },
+         reload: @escaping () -> Void = { ControlCenter.shared.reloadControls(ofKind: CallControl.kind) },
+         requestIdleRead: @escaping () -> Bool = CallControl.requestIdleRead,
+         idleWasRead: @escaping () -> Bool = CallControl.idleWasRead,
+         retry: @escaping () -> Void = { ControlCenter.shared.reloadAllControls() },
+         delays: [Duration] = [.milliseconds(500), .seconds(1), .seconds(2)]) {
+        self.save = save
+        self.reload = reload
+        self.requestIdleRead = requestIdleRead
+        self.idleWasRead = idleWasRead
+        self.retry = retry
+        self.delays = delays
+    }
+
+    func update(_ phase: SoloPhase, checking: Bool) {
+        let next: CallControl
+        switch checking ? .idle : phase {
+        case .idle, .testing: next = .idle
+        case .waking, .sharing, .connecting: next = .starting
+        case .live: next = .live
+        case .stopping: next = .stopping
+        }
+        guard next != state else { return }
+        pending?.cancel()
+        pending = nil
+        awaitingIdle = false
+        state = next
+        publish(confirmIdle: next == .idle)
+    }
+
+    func publish(confirmIdle: Bool = false, renewal: Bool = false) {
+        let saved = save(state)
+        if confirmIdle { awaitingIdle = requestIdleRead() }
+        if !renewal { reload() }
+        // A reload request can be coalesced with the preceding stop.
+        // Retry only until the extension reads idle or the phase changes.
+        guard pending == nil, confirmIdle || !saved else { return }
+        pending = Task { [weak self, delays] in
+            var written = saved
+            defer { if !Task.isCancelled { self?.pending = nil } }
+            for delay in delays {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self else { return }
+                if written && confirmIdle && self.awaitingIdle && self.idleWasRead() { return }
+                if !written { written = self.save(self.state) }
+                self.retry()
+                if written && !confirmIdle { return }
+            }
+            if confirmIdle, let first = delays.first { try? await Task.sleep(for: first) }
+        }
+    }
+}
+#endif
 #endif

@@ -13,7 +13,13 @@ import AVFAudio
     private func speak(_ words:String){if phase == .live {voice.say(words)}}
     @Published private(set) var signedIn=false
     @Published private(set) var signingIn=false
-    @Published private(set) var phase=SoloPhase.idle
+    @Published private(set) var phase=SoloPhase.idle {
+        didSet {
+            #if DIVE_CONTROLS
+            controls.update(phase, checking: checking)
+            #endif
+        }
+    }
     /// What went wrong, with its steps. The report has the same facts as text.
     @Published private(set) var fault:FlightFault?
     private(set) var report=""
@@ -60,6 +66,8 @@ import AVFAudio
     private var monitor:Task<Void,Never>?
     private var watchdog:Task<Void,Never>?
     #if DIVE_CONTROLS
+    let controls = CallControlSync()
+    fileprivate private(set) var closing: Task<Void, Never>?
     private var pickerTime = UIBackgroundTaskIdentifier.invalid
     private let activity=ControlActivity()
     private var frontWatch:Task<Void,Never>?
@@ -93,7 +101,7 @@ import AVFAudio
     private var knownPhase="idle"
     init(){
         #if DIVE_CONTROLS
-        CallControl.idle.publish()
+        controls.publish()
         #endif
         signedIn=connected
         desk.onChoice={ [weak self] id,yes in self?.choose(id,yes) }
@@ -109,6 +117,9 @@ import AVFAudio
         }
     }
     func foreground(){
+        #if DIVE_CONTROLS
+        controls.publish()
+        #endif
         // The owner may be here to answer. The call goes on until they stop it.
         if phase == .live {voice.prepare()}
         guard phase == .idle,!signingIn else {return}
@@ -245,9 +256,6 @@ import AVFAudio
         supportStep = prepare ? .checking : .idle
         path.mark(prepare ? "prepare" : (test ? "check":"start"))
         phase = .waking;status="Starting the local connection…";fault=nil;lastAnswer=nil
-        #if DIVE_CONTROLS
-        if !test { CallControl.starting.publish() }
-        #endif
         retiredReads.removeAll();recoveryCount=0
         pending=false;taps=0;events=0;switches=0;frames=0;rejected=0;latencies=[];activeSeconds=0
         ask=nil;stranger=nil;stuck=false;spoken=0;rejoins=0;lastApp=nil
@@ -775,7 +783,6 @@ import AVFAudio
         askedAt=now;renewedAt=now
         phase = .live;status=""
         #if DIVE_CONTROLS
-        CallControl.live.publish()
         activity.connected()
         #endif
         session.changeView(revision,after:boundary)
@@ -885,7 +892,7 @@ import AVFAudio
             renewedAt=now
             #if DIVE_CONTROLS
             // Long calls can outlive the control's cached phase.
-            CallControl.live.publish(refreshOnly:true)
+            controls.publish(renewal:true)
             #endif
             Task {_=await tunnel?.progress()}
         }
@@ -963,6 +970,7 @@ import AVFAudio
     func stop(){follow=nil;tries=9;finish(nil,code:"stopped")}
     private func finish(_ reason:FlightFault?,code:String){
         guard phase != .idle && phase != .stopping else {return}
+        let grace=app.beginBackgroundTask(withName:"Close local control")
         #if DIVE_CONTROLS
         endPickerTime()
         frontWatch?.cancel()
@@ -996,8 +1004,27 @@ import AVFAudio
         audit(code)
         session?.close();session=nil
         screen?.onReady=nil;screen?.onEnd=nil
-        let grace=app.beginBackgroundTask(withName:"Close local control")
-        Task { @MainActor in
+        let cleanup = Task { @MainActor in
+            defer {
+                #if DIVE_CONTROLS
+                closing = nil
+                // Keep background time until the final refresh, without
+                // delaying the intent or a subsequent start.
+                let confirmation = controls.pending
+                let ended = ticket
+                Task { [self] in
+                    await confirmation?.value
+                    if !test, ticket == ended, phase == .idle, controls.awaitingIdle {
+                        path?.mark(CallControl.idleWasRead() ? "control-idle-read" : "control-idle-pending")
+                    }
+                    path?.close()
+                    if grace != .invalid { app.endBackgroundTask(grace) }
+                }
+                #else
+                path?.close()
+                if grace != .invalid { app.endBackgroundTask(grace) }
+                #endif
+            }
             await screen?.stop()
             #if DIVE_CONTROLS
             await activity.end()
@@ -1017,7 +1044,6 @@ import AVFAudio
                 if next == .retry {try? await Task.sleep(for:.milliseconds(700*tries))}
                 if phase == .stopping,app.applicationState == .active,tries<9 {
                     kept?.mark("again",note:problem?.label);kept?.close()
-                    if grace != .invalid {app.endBackgroundTask(grace)}
                     link=nil;level=0;pending=false;phase = .idle
                     begin(test:next == .start ? false:next == .prepare ? true:test,prepare:next == .prepare || (next == .retry && install))
                     return
@@ -1027,16 +1053,16 @@ import AVFAudio
             // The owner already agreed to the download. Let Try again resume it.
             supportStep = supportStep == .offer || (preparing && problem?.fix == .prepare) ? .offer : .idle
             link=nil;checking=false;preparing=false
-            if grace != .invalid {app.endBackgroundTask(grace)}
             level=0;pending=false;phase = .idle;signedIn=connected
-            #if DIVE_CONTROLS
-            CallControl.idle.publish()
-            #endif
             explain(problem,path:kept)
-            kept?.close()
             if fault != nil {lastAnswer=nil;checked=false}
             if !off {supportStep = .idle;readyForLogin=false}
         }
+        #if DIVE_CONTROLS
+        closing = cleanup
+        #else
+        _ = cleanup
+        #endif
     }
 }
 
@@ -1049,10 +1075,18 @@ import AVFAudio
 
     static func press(_ target:CallDestination) async throws {
         let received=ProcessInfo.processInfo.systemUptime
+        // The system may show an old action. Never toggle the real call
+        // in response to a stale button. Refresh it from the current state.
+        guard target != .refresh, target == live.controls.state.action else {
+            if let closing = live.closing { await closing.value }
+            else { live.controls.publish() }
+            return
+        }
         if target == .stop {
             _=CallRequest.shared.take()
-            if !live.checking,live.phase != .idle {live.stop()}
-            else if live.phase == .idle {CallControl.idle.publish()}
+            live.stop()
+            // WidgetKit queries the value as soon as perform() returns.
+            await live.closing?.value
             return
         }
         guard live.phase == .idle,!live.signingIn,!setup.busy,!setup.pairing else {return}
@@ -1087,10 +1121,14 @@ extension FlightLive {
             try Task.checkCancellation()
             // On cancel the intent must release preflight playback before
             // returning, even when there was never a stream or Live Activity.
-            if ticket != id {await screen?.stop()}
+            if ticket != id {
+                await screen?.stop()
+                await closing?.value
+            }
         } catch {
             if ticket==id {stop()}
             await screen?.stop()
+            await closing?.value
             throw error
         }
     }

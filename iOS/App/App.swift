@@ -22,6 +22,11 @@ import SwiftUI
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) {
                     _ in live.foreground()
                 }
+                #if DIVE_CONTROLS
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+                    live.controls.publish()
+                }
+                #endif
                 .onReceive(
                     NotificationCenter.default.publisher(
                         for: UIApplication.protectedDataWillBecomeUnavailableNotification)

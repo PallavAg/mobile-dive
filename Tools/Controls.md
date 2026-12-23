@@ -27,6 +27,16 @@ Wi-Fi, open Control Center, tap **+ → Add a Control** and choose **Mobile Dive
    voice. Stop before opening sensitive information.
 4. Stop with the control, the Live Activity or the system sharing indicator.
 
+The button shows Skydive when idle, a cross while starting, a red stop
+symbol during the call and an hourglass while ending. A tap on the hourglass
+only refreshes the status. iOS may skip the hourglass on a quick stop.
+
+To check synchronization, cancel the sharing picker once. Then try ending
+separate calls from Mobile Dive, the Live Activity and the sharing indicator.
+Reopen Control Center after each stop and check that Skydive returns. Start
+again immediately and make sure the previous call's refresh cannot clear
+the new call. Checking the connection in Settings should leave the button idle.
+
 The authenticated intent runs in the main app process in the background.
 If Mobile Dive itself is in front, its normal start flow handles the request.
 Use the app for initial permissions and connection repair.
@@ -49,6 +59,8 @@ Paradee speaks English, French, Spanish and Hindi. Other languages use
 the system synthesizer. The system voice is also a fallback when iOS
 declines background audio activation or the local voice is unavailable.
 
-The control uses its own Keychain group for call status. The Live Activity
-shows only connection state and time. The control uses the same keyboard
+The control uses its own Keychain group for call status. A one-byte marker
+lets the app check whether the control has read the idle state and retry
+missed refreshes. The Live Activity shows only connection state and time.
+The control uses the same keyboard
 layout and input protections as a call started in the app.
