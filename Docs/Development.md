@@ -20,6 +20,7 @@ Give it a new code in `FlightFault.swift`, a title of at most 38 characters, one
 ## Checks
 
 - `make test` runs isolated input format, session continuity, control response, route and startup tests on macOS in about 20 seconds. Run it before every release. There is no hosted CI, because GitHub often had no free Mac and reported that as a failure.
+- `make gemini-live` is opt-in. With your own key in `GEMINI_API_KEY` it calls the real Gemini on an invented phone and prints how often its taps hit and how long they take. It may cost a few cents and is never part of `make test`. `GEMINI_MODEL` picks another Live model, and `GEMINI_VOICE` names a file with 48 kHz mono 16-bit samples to ask by voice.
 - `make ui` creates a disposable iOS 27.2 simulator and exports screenshots under build/TestFlight. It uses local service doubles and never signs in.
 - `make extended` after preparation runs the remaining asset, application name, native preparation and native connection checks. Offline host tests require a populated Cargo cache.
 - `bash Tests/Flight/run.sh --preview fault-31 fault-42` captures any failure screen by its code.
