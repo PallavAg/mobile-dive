@@ -165,4 +165,4 @@ Offline tests cover the state of the button, a quick restart, Keychain failures,
 
 ## 1.0 (30) Action button
 
-On an iPhone 18 Pro with iOS 27.3, calls started from Control Center, from the app and from the Action button worked. Offline, the shortcut leaves the app closed once setup is done and opens it otherwise. Not checked: starting with Siri, and choosing the button under Settings → Action Button → Controls.
+On an iPhone 18 Pro with iOS 27.3, calls started from Control Center, from the app, from the Action button and with Siri worked. Offline, the shortcut leaves the app closed once setup is done and opens it otherwise. Not checked separately: the shortcut and the control on the Action button.
