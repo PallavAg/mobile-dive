@@ -27,6 +27,7 @@ struct SettingsPage: View {
     let canSignIn: Bool
     let brain: Brain
     let use: (Brain) -> Void
+    let configureCPA: (CPA) -> Bool
     let go: (SettingsStep) -> Void
     let signOut: () -> Void
     let close: () -> Void
@@ -46,7 +47,7 @@ struct SettingsPage: View {
                 Status(title: "This iPhone", icon: "iphone", hue: .sky, state: paired ? "Paired" : "Pair", good: paired,
                     id: "settings.pair") { go(.pair) }
                 Button { choosing = true } label: {
-                    FlightRow(title: "Your AI", note: "\(brain.routed ? "Your own mix with \(mix.hands.name)" : "Skydive by OpenAI")", icon: "sparkles", hue: .lilac) { RowArrow() }
+                    FlightRow(title: "Your AI", note: "\(brain == .cpa ? "CLIProxyAPI" : brain.routed ? "Your own mix with \(mix.hands.name)" : "Skydive by OpenAI")", icon: "sparkles", hue: .lilac) { RowArrow() }
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
                 Status(title: LocalizedStringKey(brain.account), icon: "person.fill", hue: .mint, state: signedIn ? "Connected" : "Connect", good: signedIn,
@@ -102,7 +103,7 @@ struct SettingsPage: View {
                 .frame(maxWidth: .infinity).textSelection(.enabled)
         }
         .sheet(isPresented: $choosing, onDismiss: { mix = .saved }) {
-            YourAIPage(brain: brain, use: use) { choosing = false }
+            YourAIPage(brain: brain, use: use, configureCPA: configureCPA) { choosing = false }
         }
         .task(id: scene) {
             guard scene == .active else { return }

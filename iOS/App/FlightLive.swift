@@ -88,13 +88,17 @@ import AVFAudio
     private var app:UIApplication {UIApplication.shared}
     /// Who runs the phone. Changed between calls only.
     @Published private(set) var brain=Brain.chosen
-    private var connected:Bool {brain.routed ? RouterVault.saved : account.signedIn}
+    private var connected:Bool {brain == .cpa ? CPA.read() != nil : brain.routed ? RouterVault.saved : account.signedIn}
     func use(_ next:Brain){
-        guard phase == .idle,!signingIn,next != brain else {return}
+        guard phase == .idle,!signingIn,next != brain || next == .cpa else {return}
         Brain.chosen=next;brain=next;signedIn=connected;lastAnswer=nil;dismissError()
     }
-    private func dial()->any PhoneCall {
-        brain.routed ? RouterCall(setup:.saved) : PhoneSession()
+    private func dial()->(any PhoneCall)? {
+        switch brain {
+        case .skydive: return PhoneSession()
+        case .mix: return RouterCall(setup:.saved)
+        case .cpa: return CPA.read().map { RouterCall(setup:$0.setup, proxy:$0) }
+        }
     }
     private var knownPhase="idle"
     init(){
@@ -172,7 +176,7 @@ import AVFAudio
         guard phase == .idle,!signingIn else {return}
         let before=brain
         if let next {use(next)}
-        guard !signedIn else {return}
+        guard !signedIn,brain != .cpa else {return}
         signingIn=true;dismissError()
         auth=Task{
             defer {signingIn=false;signedIn=connected;auth=nil}
@@ -193,9 +197,15 @@ import AVFAudio
         use(.mix);signedIn=connected;dismissError()
         return nil
     }
+    func configureCPA(_ config: CPA) -> Bool {
+        guard phase == .idle, !signingIn else { return false }
+        do { try config.save() } catch { return false }
+        use(.cpa)
+        return signedIn
+    }
     func signOut(){
         guard !signingIn,phase == .idle else {return}
-        do {if brain.routed {try RouterVault.clear()} else {try account.logout()};signedIn=false;lastAnswer=nil;dismissError()}
+        do {if brain == .cpa {try CPA.clear()} else if brain.routed {try RouterVault.clear()} else {try account.logout()};signedIn=false;lastAnswer=nil;dismissError()}
         catch {explain(.account("Unlock your phone and try again."))}
     }
 
@@ -534,9 +544,9 @@ import AVFAudio
     private func readable(_ e:Error)->FlightFault {
         if let fault=e as? FlightFault {return fault}
         if let problem=e as? FlightAssets.Problem {return problem.fault.traced("\(problem) · \(FlightAssets.source)")}
-        if let glide=e as? GlideError {return glide.account ? .account(glide.message,at:brain.account) : .service(glide.message,by:brain.routed ? "OpenRouter" : "Skydive")}
+        if let glide=e as? GlideError {return glide.account ? .account(glide.message,at:brain.account) : .service(glide.message,by:brain.routed ? brain.account : "Skydive")}
         let code=e as NSError
-        return .service("Couldn’t reach \(brain.routed ? "OpenRouter" : "OpenAI").",by:brain.routed ? "OpenRouter" : "Skydive").traced("\(code.domain) \(code.code)")
+        return .service("Couldn’t reach \(brain.routed ? brain.account : "OpenAI").",by:brain.routed ? brain.account : "Skydive").traced("\(code.domain) \(code.code)")
     }
     private func check(_ id:UUID)throws {
         try Task.checkCancellation()
@@ -553,7 +563,8 @@ import AVFAudio
         throw FlightFault.panelOpen
     }
     private func present(_ id:UUID,fromControl:Bool=false){
-        let service=dial(), sound=microphone
+        guard let service=dial() else {finish(.account("Unlock your iPhone and check Your AI.",at:brain.account),code:"account");return}
+        let sound=microphone
         sound.use(service.voice)
         let screen=PhoneCapture(pose:driver?.pose.flatMap{$0.folds ? $0:nil}){data in sound.push(data)}
         session=service;capture=screen;phase = .sharing;status=""
@@ -695,7 +706,8 @@ import AVFAudio
         lineUp = .infinity
         link?.mark("rejoin",note:code)
         ask=nil;desk.withdraw()
-        let next=dial(), wait=rejoins
+        guard let next=dial() else {finish(reason,code:code);return}
+        let wait=rejoins
         next.resume(after:service)
         service.close()
         session=next

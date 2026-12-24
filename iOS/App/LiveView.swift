@@ -26,6 +26,7 @@ struct LiveView: View {
         case settings = "Settings"
         case help = "How it works"
         case router = "OpenRouter"
+        case cpa = "CLIProxyAPI"
         var id: String { rawValue }
     }
 
@@ -83,7 +84,7 @@ struct LiveView: View {
                             pendingCheck = false
                             model.dismissError()
                             completedSetup = true
-                        }, test: { showTest = true }, router: { sheet = .router })
+                        }, test: { showTest = true }, router: { sheet = .router }, proxy: { sheet = .cpa })
                 } else {
                     if settled { MakerLinks().padding(.top, 12) }
                     ScrollView {
@@ -128,12 +129,13 @@ struct LiveView: View {
                 case .settings:
                     SettingsPage(
                         paired: setup.paired, signedIn: model.signedIn, canSignIn: setup.paired && (model.readyForLogin || model.brain.routed),
-                        brain: model.brain, use: model.use,
+                        brain: model.brain, use: model.use, configureCPA: model.configureCPA,
                         go: { step in
                             afterSheet = step
                             sheet = nil
                         }, signOut: model.signOut, close: { sheet = nil })
                 case .help: HelpPage { sheet = nil }
+                case .cpa: CPAPage(save: model.configureCPA)
                 case .router:
                     RouterPage(connect: {
                         afterSheet = .router
@@ -414,7 +416,7 @@ struct LiveView: View {
         } else if shouldCheck {
             primary("Check connection", icon: "checkmark.circle", id: "verify", perform: model.checkConnection)
         } else if !model.signedIn {
-            primary("Connect \(model.brain.account)", icon: "arrow.up.right", id: "connect") { model.signIn() }
+            primary("Connect \(model.brain.account)", icon: "arrow.up.right", id: "connect") { if model.brain == .cpa { sheet = .cpa } else { model.signIn() } }
         } else if micDenied {
             primary("Open Settings", icon: "gearshape", id: "microphone", perform: AppSettings.open)
         } else {
@@ -448,6 +450,8 @@ struct LiveView: View {
                 Text("This check uses a local VPN, which may disconnect yours.")
             } else if idle && !model.signedIn {
                 Text("Independent app. Sign-in may say Codex.")
+            } else if idle && !micDenied && model.brain == .cpa {
+                Text("Your proxy and its provider receive your screen and transcribed requests.")
             } else if idle && !micDenied {
                 Text(model.brain.routed ? "\(RouterSetup.saved.hands.maker) gets your screen and ElevenLabs your voice during a call."
                     : "OpenAI sees your screen and hears you during a call.")
@@ -479,7 +483,7 @@ struct LiveView: View {
             idle, !showTest, page == nil
         else { return }
         switch action {
-        case .signIn: if model.brain.routed { sheet = .router } else { model.signIn() }
+        case .signIn: if model.brain == .cpa { sheet = .cpa } else if model.brain.routed { sheet = .router } else { model.signIn() }
         case .router: model.signIn(.mix)
         case .pair: setup.pair()
         case .guide:

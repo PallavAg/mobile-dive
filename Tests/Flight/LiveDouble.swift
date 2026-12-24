@@ -42,6 +42,7 @@ enum SelfCheck {
 }
 
 /// No key and no network here.
+enum CPASpeech { static func prepare() async throws {} }
 enum RouterVault { static func read() -> String? { nil } }
 enum RouterProbe {
     enum Outcome { case hit(seconds: Double), turned(pixels: Bool), missed, failed(String) }
@@ -60,6 +61,7 @@ enum RouterProbe {
     let controls = CallControlSync(save: { _ in true }, reload: {}, requestIdleRead: { false }, idleWasRead: { true }, retry: {})
     @Published var phase: SoloPhase = .idle
     @Published var brain = Brain.skydive
+    func configureCPA(_ config: CPA) -> Bool { brain = .cpa; signedIn = true; return true }
     func use(_ next: Brain) { brain = next }
     func connect(key: String) async -> String? { "OpenRouter didn’t accept that key." }
     @Published var signedIn = ProcessInfo.processInfo.arguments.contains("--test-signed-in")

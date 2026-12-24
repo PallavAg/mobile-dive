@@ -10,6 +10,7 @@ struct FlightGuide: View {
     let test: () -> Void
     /// Opens the page about OpenRouter, the other account that works.
     let router: () -> Void
+    let proxy: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.scenePhase) private var scene
@@ -56,6 +57,7 @@ struct FlightGuide: View {
             return "Try a tap here, or finish setup and start talking to Skydive."
         }
         if verified {
+            if model.brain == .cpa { return "Set up your endpoint and model." }
             return model.brain.routed ? "Connect OpenRouter to use your own models." : "Connect ChatGPT to use Skydive."
         }
         return "You’re paired. Let’s make sure Skydive can control your iPhone."
@@ -231,12 +233,16 @@ struct FlightGuide: View {
     }
     /// Either account is enough.
     @ViewBuilder private var accounts: some View {
-        if model.brain.routed {
+        if model.brain == .cpa {
+            button("Configure CLIProxyAPI", "connect", action: proxy)
+            other("Use ChatGPT instead") { model.signIn(.skydive) }
+        } else if model.brain.routed {
             button("Connect OpenRouter", "connect", action: router)
             other("Use ChatGPT instead") { model.signIn(.skydive) }
         } else {
             button("Connect ChatGPT", "connect") { model.signIn() }
             other("Use OpenRouter instead", action: router)
+            Button("Use CLIProxyAPI instead", action: proxy).accessibilityIdentifier("flight.connect.cpa")
         }
     }
     private func other(_ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {

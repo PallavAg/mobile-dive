@@ -5,7 +5,9 @@ import SwiftUI
 struct YourAIPage: View {
     let brain: Brain
     let use: (Brain) -> Void
+    let configureCPA: (CPA) -> Bool
     let close: () -> Void
+    @State private var proxy = false
     @State private var setup = RouterSetup.saved
 
     var body: some View {
@@ -13,11 +15,15 @@ struct YourAIPage: View {
             VStack(spacing: 10) {
                 Choice(title: "Skydive", note: "On your ChatGPT plan", chosen: brain == .skydive, id: "ai.skydive") { use(.skydive) }
                 Choice(title: "Your own mix", note: "On OpenRouter. Experimental", chosen: brain == .mix, id: "ai.mix") { use(.mix) }
+                Choice(title: "CLIProxyAPI", note: "Custom endpoint and on-device speech", chosen: brain == .cpa, id: "ai.cpa") { proxy = true }
             }
-            if brain == .mix { MixSections(setup: $setup) } else {
+            if brain == .cpa {
+                Text("Your proxy and its provider receive your screen and transcribed requests. Tap CLIProxyAPI to edit settings.").modifier(SmallPrint())
+            } else if brain == .mix { MixSections(setup: $setup) } else {
                 Text("OpenAI hears you and sees your screen.").modifier(SmallPrint())
             }
         }
+        .sheet(isPresented: $proxy) { CPAPage(save: configureCPA) }
         .onChange(of: setup) { _, next in RouterSetup.saved = next }
     }
 }

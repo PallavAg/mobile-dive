@@ -62,9 +62,11 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
-        NSLocalNetworkUsageDescription: Pair this iPhone for on-device control while you share your screen with Skydive.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: Pair this iPhone for on-device control and reach a local proxy if you configure one.
         NSCameraUsageDescription: "The WebRTC library supports camera video. Mobile Dive shares only your screen and microphone during a session and does not request camera access."
-        NSMicrophoneUsageDescription: Your voice and the entire shared screen go to OpenAI during your Skydive session.
+        NSMicrophoneUsageDescription: Speak requests during a call. Skydive sends voice to OpenAI, OpenRouter to ElevenLabs, and CLIProxyAPI transcribes on this iPhone.
         UIBackgroundModes: [audio, screen-capture]
         NSBonjourServices: ["_remotepairing-pairable-host._tcp", "_remotepairing._tcp"]
         BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).pairing.*"]

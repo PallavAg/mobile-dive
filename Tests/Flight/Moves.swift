@@ -5,6 +5,7 @@ enum RouterVault { static func read() -> String? { nil } }
 /// What a model asks for, turned into gestures. No model, network or phone.
 @main enum MoveChecks {
     static func main() {
+        checkCPA()
         func read(_ name: String, _ json: String, _ size: (Double, Double) = (588, 1280)) -> PhoneMove { .read(name, json, size: size) }
         // Pixels of the picture become fractions of the screen, and nothing lands outside it.
         precondition(read("tap", #"{"target":"4","x":294,"y":640}"#) == .tap(0.5, 0.5))
@@ -72,5 +73,32 @@ enum RouterVault { static func read() -> String? { nil } }
         precondition(RouterCatalog.find("openai/x:nitro", in: list)?.id == "openai/x:nitro" && RouterCatalog.find("openai/y", in: list) == nil)
         precondition(RouterModel.named("acme/seer").maker == "Acme")
         print("Passed model steps, typing, goodbyes and instant commands")
+    }
+
+    private static func checkCPA() {
+        for invalid in ["", "proxy.local", "http://example.com", "http://10.example.com", "http://192.169.1.2",
+                        "https://name@proxy.local", "https://proxy.local?key=x", "https://proxy.local/#frag", "https://proxy.local:99999"] {
+            precondition(CPA.endpoint(invalid) == nil, invalid)
+        }
+        let base = CPA.endpoint("http://192.168.1.2:8317")!
+        precondition(base.absoluteString == "http://192.168.1.2:8317/v1")
+        precondition(CPA.endpoint("http://192.168.1.2:8317/v1/chat/completions/") == base)
+        precondition(CPA.endpoint("https://proxy.example/api/v1/")?.path == "/api/v1")
+        let config = CPA(base: base, model: "example-vision", key: "synthetic")
+        precondition(config.key(for: base) == "synthetic")
+        precondition(config.key(for: CPA.endpoint("https://other.example/v1")) == nil)
+        precondition(config.key(for: CPA.endpoint("http://192.168.1.2:8317/other/v1")) == nil)
+        let setup = config.setup
+        var options = setup.options(for: setup.hands)
+        options["messages"] = [["role": "user", "content": "fixture"]]
+        options["tools"] = [["type": "function"]]
+        let request = try! config.completion(options)
+        precondition(request.url?.path == "/v1/chat/completions" && request.httpMethod == "POST")
+        precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic")
+        let body = try! JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+        precondition(Set(body.keys) == ["model", "stream", "tool_choice", "tools", "messages"])
+        precondition(body["model"] as? String == config.model && body["stream"] as? Bool == true)
+        let list = CPA(base: base, model: "", key: "").request("models")
+        precondition(list.url?.path == "/v1/models" && list.value(forHTTPHeaderField: "Authorization") == nil)
     }
 }

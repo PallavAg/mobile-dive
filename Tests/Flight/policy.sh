@@ -6,7 +6,7 @@ trap 'rm -r "$work"' EXIT
 cp iOS/App/KeyboardLayouts.json "$work/"
 swiftc -parse-as-library iOS/App/{LaunchName,Channel,PilotAction,TypingLayout,FlightPolicy}.swift Tests/Flight/Policy.swift -o "$work/check"
 "$work/check"
-swiftc -parse-as-library iOS/App/{LaunchName,Channel,TypingLayout,FlightPolicy,PhoneMove,RouterSetup,RouterModels}.swift Tests/Flight/Moves.swift -o "$work/moves"
+swiftc -parse-as-library iOS/App/{LaunchName,Channel,TypingLayout,FlightPolicy,PhoneMove,CPA,RouterSetup,RouterModels}.swift Tests/Flight/Moves.swift -o "$work/moves"
 "$work/moves"
 sed -n '/^enum SoloPhase /p' iOS/App/Consent.swift > "$work/Phase.swift"
 swiftc -swift-version 5 -parse-as-library \

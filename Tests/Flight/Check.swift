@@ -143,6 +143,23 @@ import XCTest
         XCTAssertTrue(button(app, "flight.keyboard").label.contains("On-screen keyboard"))
     }
 
+    func testCPASettings() {
+        let app = open("--test-paired", "--test-signed-in")
+        button(app, "flight.settings").tap()
+        button(app, "settings.brain").tap()
+        button(app, "ai.cpa").tap()
+        let url = app.textFields["cpa.url"]
+        XCTAssertTrue(url.waitForExistence(timeout: 5))
+        capture(app, "ai-cpa")
+        url.tap()
+        url.typeText("https://proxy.example/v1")
+        let model = app.textFields["cpa.model"]
+        model.tap()
+        model.typeText("example-vision")
+        button(app, "cpa.save").tap()
+        XCTAssertTrue(button(app, "ai.cpa").isSelected)
+    }
+
     /// The choice, what it means and the model behind it have to agree.
     func testChoosingYourAI() {
         let app = open("--test-paired", "--test-signed-in")
