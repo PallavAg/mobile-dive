@@ -186,3 +186,9 @@ On an iPhone 18 Pro with iOS 27.3, on the app's own test pages:
 The long press was recognized there, a scroll right after it worked, and the app that was in front came back each time.
 
 Skydive was also shown drawn pictures and asked to scroll, open a menu or go to the next video. It sends `computer.move` and then `computer.scroll`, usually with 2, 8 or 20 and sometimes with pixels. A swipe is `computer.move`, `computer.drag` with a button, more moves and `computer.release`. A long press is the same without the moves, with a pause. Up to build 30 that was a tap. The owner then confirmed that scrolling works.
+
+## 1.0 (32) new design
+
+Every page has the light design, and instructions are numbered steps with the buttons in bold. The 9 simulator UI tests passed, and all startup scenarios and offline tests did too. The pages were looked at on an iPhone 18 Pro and an iPhone SE simulator, with large text and with the device in Dark Mode, where the app stays light. The distribution export passed its content and signature checks. This build had not run on an iPhone before release.
+
+The new website was looked at in Chromium and WebKit. Widths were 320, 375, 390, 768, 852 × 393, 1024 and 1440 CSS pixels in Chromium, 393 and 1440 in WebKit. Its content security policy was on, and Reduce Motion and no JavaScript were tried too.

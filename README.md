@@ -1,17 +1,15 @@
-<p align="center"><img src="Website/public/dive.png" alt="" width="86"></p>
+<p align="center"><img src="Website/public/cloud.png" alt="" width="86"></p>
 <h1 align="center">Mobile Dive</h1>
 <p align="center">Talk to Skydive and watch it tap, swipe, type and switch apps on your iPhone.</p>
 <p align="center"><a href="https://mobile-dive.web.app/">Website</a> · <a href="https://testflight.apple.com/join/v1aUvTQM">TestFlight</a> · <a href="https://mobile-dive.web.app/#setup">Setup</a> · <a href="Docs/Development.md">Build from source</a></p>
 
-<p align="center">
-  <img width="28%" src="Website/public/ready.webp" alt="Mobile Dive ready to start">
-  <img width="28%" src="Website/public/listening.webp" alt="Listening during a session">
-  <img width="28%" src="Website/public/reply.webp" alt="Answer to 83 times 17">
-</p>
+<p align="center"><img width="86%" src="Website/public/hero.webp" alt="Three iPhones during a call: a message being sent, Mobile Dive listening and a saved trip"></p>
 
 **Starting with 1.0 (14), Mobile Dive runs on the iPhone itself.** If TestFlight still offers build 11, wait for the standalone update. Updating replaces the previous companion. You’ll set up your phone again. [Previous companion source](https://github.com/PallavAg/mobile-dive/tree/eaf5c9b414c2580a1f7b176abfa00a6922f8db22).
 
 ## First call
+
+<img src="Docs/Images/setup.webp" alt="Setup in five pages: start, approve in Settings, prepare, connect ChatGPT, done">
 
 1. Start on trusted Wi-Fi with an unlocked iPhone on iOS 27 or later. Tap **Pair this iPhone**, allow Local Network and approve Mobile Dive in Settings → Privacy & Security → Developer Mode. Restart if prompted. [No Developer Mode?](Docs/Troubleshooting.md#no-developer-mode)
 2. Tap **Check connection**. Approve the temporary VPN. If iOS needs Apple’s control files, Mobile Dive downloads 20.5 MB, sends Apple device details to approve them and installs them by itself. Setup tries again on its own when something is only briefly in the way. Use **Test one tap** before signing in.
@@ -21,6 +19,8 @@
 6. Stop with the sharing indicator or return to Mobile Dive and tap **Stop Skydive**. Opening Mobile Dive doesn’t end the call.
 
 To start without leaving your app, open Control Center, tap **+ → Add a Control** and choose **Mobile Dive**. For the Action button, choose it under **Settings → Action Button → Controls**. Press again to end the call ([how it works](Docs/ControlCenter.md)).
+
+<img src="Docs/Images/calls.webp" alt="A call in five pages: ready, share your screen, listening, a question, a permission">
 
 **OpenAI receives the shared display, including notifications, and your voice.** Calls use your Skydive allowance. Stay present, supervise actions and stop before opening anything sensitive. [Privacy](https://mobile-dive.web.app/privacy) · [Security](SECURITY.md)
 
