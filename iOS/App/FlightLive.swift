@@ -22,6 +22,8 @@ import AVFAudio
     @Published private(set) var fault:FlightFault?
     private(set) var report=""
     @Published private(set) var status=""
+    /// Why the call is waiting, while it does.
+    @Published private(set) var hold:String?
     /// What the owner has to do elsewhere, and how far that is.
     @Published private(set) var todo=[String]()
     @Published private(set) var todoNow=0
@@ -93,18 +95,25 @@ import AVFAudio
     private var app:UIApplication {UIApplication.shared}
     /// Who runs the phone. Changed between calls only.
     @Published private(set) var brain=Brain.chosen
-    private var connected:Bool {brain.routed ? RouterVault.saved : account.signedIn}
+    /// Every AI its owner has connected. Only `brain` is in use.
+    @Published private(set) var links=Set<Brain>()
+    /// The AI whose sign-in just failed. It may not be the one in use.
+    @Published private(set) var loginFailed:Brain?
+    private func refreshLinks(){
+        links=Set(Brain.allCases.filter {$0.service.map(RouterVault.saved) ?? account.signedIn})
+        signedIn=links.contains(brain)
+    }
     func use(_ next:Brain){
         guard phase == .idle,!signingIn,next != brain else {return}
-        Brain.chosen=next;brain=next;signedIn=connected;lastAnswer=nil;dismissError()
+        Brain.chosen=next;brain=next;refreshLinks();lastAnswer=nil;dismissError();readyEars()
     }
     private func dial()->any PhoneCall {
-        brain.routed ? RouterCall(setup:.saved) : PhoneSession()
+        brain.service.map {RouterCall(setup:.saved($0))} ?? PhoneSession()
     }
     private var knownPhase="idle"
     init(){
         controls.publish()
-        signedIn=connected
+        refreshLinks()
         desk.onChoice={ [weak self] id,yes in self?.choose(id,yes) }
         desk.onReply={ [weak self] words in self?.reply(words) }
         voice.onSpoken={ [weak self] note in
@@ -122,7 +131,7 @@ import AVFAudio
         // The owner may be here to answer. The call goes on until they stop it.
         if phase == .live {voice.begin(systemSpeech:capture?.systemSpeech ?? false)}
         guard phase == .idle,!signingIn else {return}
-        account.restoreIfNeeded();signedIn=connected
+        account.restoreIfNeeded();refreshLinks();readyEars()
         if let fault,fault.awaitsReturn,!(fault == .panelOpen && tries>2) {again(fault)}
     }
     /// The phone locked. iOS closes its controls and the screen with it.
@@ -165,42 +174,53 @@ import AVFAudio
         guard phase == .live,app.applicationState != .active,let driver,let own=Bundle.main.bundleIdentifier else {return}
         _=await driver.issue(.open("Mobile Dive"),app:own,before:now+3)
     }
-    func dismissError(){fault=nil;status="";checked=false}
+    func dismissError(){fault=nil;loginFailed=nil;status="";checked=false}
     func clear(){guard phase == .idle else {return};dismissError();lastAnswer=nil}
     func pairingChanged(){
         guard phase == .idle else {return}
         needsPairing=false;installedHere=false;checked=false;readyForLogin=false;supportStep = .idle;fault=nil
     }
-    /// With `next`, that account also becomes the one in use. Leaving the
-    /// sign-in page goes back to the one before.
-    func signIn(_ next:Brain?=nil){
-        guard phase == .idle,!signingIn else {return}
-        let before=brain
-        if let next {use(next)}
-        guard !signedIn else {return}
+    /// Signs in on a web page. That AI becomes the one in use once it worked, so
+    /// a sign-in that fails or is left never takes a working one away.
+    func signIn(_ next:Brain){
+        // Claude takes a pasted key, never a sign-in. A refused sign-in can be renewed.
+        guard phase == .idle,!signingIn,next != .mix,!links.contains(next) || fault?.fix == .signIn else {return}
         signingIn=true;dismissError()
         auth=Task{
-            defer {signingIn=false;signedIn=connected;auth=nil}
-            do { if brain.routed {try await account.routerLogin()} else {try await account.browserLogin()} }
-            catch is CancellationError {Brain.chosen=before;brain=before}
-            catch { explain(.account((error as? GlideError)?.message ?? "Couldn’t sign in. Check your internet connection and try again.",at:brain.account)) }
+            defer {signingIn=false;refreshLinks();readyEars();auth=nil}
+            do {
+                if next == .router {try await account.routerLogin()} else {try await account.browserLogin()}
+                Brain.chosen=next;brain=next;lastAnswer=nil
+            }
+            catch {
+                // Leaving in the middle of a request is reported in its own way.
+                if error is CancellationError || Task.isCancelled || (error as? URLError)?.code == .cancelled {return}
+                explain(.account((error as? GlideError)?.message ?? "Couldn’t sign in. Check your internet connection and try again.",at:next.account))
+                loginFailed=next
+            }
         }
     }
     func cancelSignIn(){auth?.cancel()}
-    /// Saves an OpenRouter key its owner copied and switches to it. Says what was wrong otherwise.
-    func connect(key:String) async -> String? {
+    /// Saves an API key its owner copied and switches to that AI. Says what was wrong otherwise.
+    func connect(key:String,to next:Brain) async -> String? {
+        guard let service=next.service else {return "Skydive has no key. Sign in with ChatGPT."}
         do {
-            guard try await RouterCatalog.accepts(key) else {return "OpenRouter didn’t accept that key."}
+            if let wrong=service.wrong(key:key) {return wrong}
+            guard try await service.accepts(key) else {return "\(service.name) didn’t accept that key."}
             guard phase == .idle,!signingIn else {return "Finish the call first."}
-            try RouterVault.write(key)
+            // The page closed before the answer came.
+            try Task.checkCancellation()
+            try RouterVault.write(key,for:service)
         }
-        catch {return (error as? GlideError)?.message ?? "Couldn’t reach OpenRouter. Check your connection."}
-        use(.mix);signedIn=connected;dismissError()
+        catch {return (error as? GlideError)?.message ?? "Couldn’t reach \(service.name). Check your connection."}
+        use(next);refreshLinks();dismissError();readyEars()
         return nil
     }
-    func signOut(){
+    /// iOS downloads its speech file once, best before a call needs it.
+    private func readyEars(){if brain.routed,signedIn {Task.detached(priority:.utility) {await RouterEars.prepare()}}}
+    func signOut(_ which:Brain){
         guard !signingIn,phase == .idle else {return}
-        do {if brain.routed {try RouterVault.clear()} else {try account.logout()};signedIn=false;lastAnswer=nil;dismissError()}
+        do {if let service=which.service {try RouterVault.clear(service)} else {try account.logout()};refreshLinks();lastAnswer=nil;dismissError()}
         catch {explain(.account("Unlock your phone and try again."))}
     }
 
@@ -227,6 +247,8 @@ import AVFAudio
         guard signedIn,phase == .idle,!signingIn,app.applicationState == .active,app.isProtectedDataAvailable else {return}
         guard PairStore.present else {explain(.pairSaved);return}
         guard AVAudioApplication.shared.recordPermission != .denied else {explain(.microphone);return}
+        // Said here, before a VPN and screen sharing are set up for nothing.
+        if brain.routed,let trouble=RouterEars.trouble {readyEars();explain(.speech(trouble));return}
         fresh()
         begin(test:false)
     }
@@ -541,9 +563,9 @@ import AVFAudio
     private func readable(_ e:Error)->FlightFault {
         if let fault=e as? FlightFault {return fault}
         if let problem=e as? FlightAssets.Problem {return problem.fault.traced("\(problem) · \(FlightAssets.source)")}
-        if let glide=e as? GlideError {return glide.account ? .account(glide.message,at:brain.account) : .service(glide.message,by:brain.routed ? "OpenRouter" : "Skydive")}
+        if let glide=e as? GlideError {return glide.account ? .account(glide.message,at:brain.account) : .service(glide.message,by:brain.title)}
         let code=e as NSError
-        return .service("Couldn’t reach \(brain.routed ? "OpenRouter" : "OpenAI").",by:brain.routed ? "OpenRouter" : "Skydive").traced("\(code.domain) \(code.code)")
+        return .service("Couldn’t reach \(brain.service?.name ?? "OpenAI").",by:brain.title).traced("\(code.domain) \(code.code)")
     }
     private func check(_ id:UUID)throws {
         try Task.checkCancellation()
@@ -661,7 +683,7 @@ import AVFAudio
             switch event {
             case .failed:break
             case .success:self.notices.recovered()
-            case .review:self.notices.issue("Skydive skipped a step it isn’t allowed to take. Tell it what to do instead.")
+            case .review:self.notices.issue("Mobile Dive skipped a step it isn’t allowed to take. Tell it what to do instead.")
             }
         }
         service.onFrame={ [weak self] in if self?.ticket==id {self?.frames+=1} }
@@ -680,6 +702,21 @@ import AVFAudio
             guard let self,self.ask?.id==request.id || self.ask==nil else {return}
             self.ask=nil
             self.desk.withdraw()
+        }
+        service.onWaiting={ [weak self] words in
+            guard let self,self.ticket==id else {return}
+            self.hold=words
+            if let words {self.notices.issue(words);self.speak(words)} else {self.notices.recovered()}
+        }
+        service.onRemind={ [weak self] in
+            guard let self,self.ticket==id,let ask=self.ask else {return}
+            self.speak("Tap Allow or Don’t Allow.")
+            guard self.app.applicationState != .active else {return}
+            Task {
+                if await !self.desk.show(ask),self.ask?.id==ask.id {await self.comeForward()}
+                // Answered while it was on its way.
+                if self.ask?.id != ask.id {self.desk.withdraw()}
+            }
         }
         service.onTrouble={ [weak self] note in
             if self?.ticket==id {self?.link?.mark("skydive-said",note:note)}
@@ -705,7 +742,7 @@ import AVFAudio
         askedAt=max(askedAt,service.busyAt)
         lineUp = .infinity
         link?.mark("rejoin",note:code)
-        ask=nil;desk.withdraw()
+        ask=nil;hold=nil;desk.withdraw()
         let next=dial()
         next.resume(after:service)
         service.close()
@@ -979,7 +1016,7 @@ import AVFAudio
         let next=follow,test=checking,install=preparing
         follow=nil
         status=next==nil ? "":"Trying again…";todo=[]
-        ask=nil;desk.withdraw()
+        ask=nil;hold=nil;desk.withdraw()
         oldDriver?.stop()
         retiredReads.merge(oldDriver?.readFailures ?? [:],uniquingKeysWith:+)
         driver=nil;tunnel=nil;capture=nil;connector=nil
@@ -1030,7 +1067,7 @@ import AVFAudio
             // The owner already agreed to the download. Let Try again resume it.
             supportStep = supportStep == .offer || (preparing && problem?.fix == .prepare) ? .offer : .idle
             link=nil;checking=false;preparing=false
-            level=0;pending=false;phase = .idle;signedIn=connected
+            level=0;pending=false;phase = .idle;refreshLinks()
             explain(problem,path:kept)
             if fault != nil {lastAnswer=nil;checked=false}
             if !off {supportStep = .idle;readyForLogin=false}
@@ -1092,7 +1129,7 @@ import AVFAudio
 extension FlightLive {
     fileprivate func tell(_ words:String){notices.finish(words)}
     fileprivate var missing:FlightFault? {
-        account.restoreIfNeeded();signedIn=connected
+        account.restoreIfNeeded();refreshLinks()
         guard PairStore.present,!needsPairing else {return .pairSaved}
         guard signedIn,supportStep == .idle,UserDefaults.standard.bool(forKey:"flight.completedSetup") else {return .session("Finish setup first.")}
         return AVAudioApplication.shared.recordPermission == .granted ? nil:.microphone

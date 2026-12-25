@@ -15,6 +15,10 @@ struct LiveView: View {
     @State private var afterSheet: SettingsStep?
     @State private var showTest = false
     @AppStorage("flight.completedSetup") private var completedSetup = false
+    /// The AI and its model were chosen once.
+    @AppStorage("flight.introduced") private var introduced = false
+    @State private var introStep = IntroStep.welcome
+    @State private var picked: Brain?
     @AppStorage(SpeechChoice.speaks) private var speaks = false
     @State private var pendingCheck = false
     @State private var draft = ""
@@ -23,22 +27,50 @@ struct LiveView: View {
     @FocusState private var writing: Bool
     @State private var micDenied = AVAudioApplication.shared.recordPermission == .denied
 
-    private enum Panel: Identifiable {
-        case settings, help, router
+    private enum Panel: Identifiable, Hashable {
+        case settings, help, router(Brain)
         var id: Self { self }
     }
 
     private var idle: Bool {
         model.phase == .idle && !model.signingIn && !setup.busy && !setup.pairing
     }
-    private var shouldCheck: Bool {
-        setup.paired && !model.signedIn && !model.readyForLogin
-    }
     private var guided: Bool {
         guard !live else { return false }
         if model.supportStep != .idle { return true }
         guard model.phase == .idle || model.checking else { return false }
         return !completedSetup || !setup.paired || !model.signedIn || model.needsPairing || setup.repairSuggested
+    }
+    /// Connecting comes first. Anything about the phone itself goes before it.
+    private var introducing: Bool {
+        guided && !(introduced && model.signedIn) && model.phase == .idle && !setup.busy && !setup.pairing && setup.fault == nil
+            && !setup.repairSuggested && !model.needsPairing && model.supportStep == .idle && (model.fault == nil || model.fault?.fix == .signIn)
+    }
+    private var back: (() -> Void)? {
+        guard idle else { return nil }
+        if introducing {
+            guard introStep != .welcome else { return nil }
+            return {
+                model.dismissError()
+                introStep = .welcome
+            }
+        }
+        guard guided, model.signedIn, !setup.paired, setup.fault == nil, model.fault == nil else { return nil }
+        return {
+            picked = nil
+            introStep = model.brain.routed ? .model : .welcome
+            introduced = false
+        }
+    }
+    /// Starts the intro over, at whichever AI is in use.
+    private func reintroduce() {
+        picked = nil
+        introStep = .welcome
+        introduced = false
+    }
+    /// A check may start by itself, once there is an AI to check for.
+    private var mayCheck: Bool {
+        pendingCheck && introduced && model.signedIn && scene == .active && idle && sheet == nil && !showTest
     }
     private var live: Bool { model.phase == .live }
     private var interrupted: Bool { idle && model.fault != nil }
@@ -54,7 +86,7 @@ struct LiveView: View {
     }
     /// What Skydive said last, while the call is open.
     private var said: String? {
-        guard live, model.ask == nil, let text = model.lastAnswer, !text.isEmpty else { return nil }
+        guard live, model.ask == nil, model.hold == nil, let text = model.lastAnswer, !text.isEmpty else { return nil }
         return text
     }
     private func send() {
@@ -75,14 +107,16 @@ struct LiveView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 header.padding(.leading, 22).padding(.trailing, 12).padding(.top, 6)
-                if guided {
+                if introducing {
+                    Intro(model: model, step: $introStep, pick: Binding(get: { picked ?? model.brain }, set: { picked = $0 }), on: !paused, finish: { introduced = true })
+                } else if guided {
                     FlightGuide(
                         model: model, device: setup,
                         finish: {
                             pendingCheck = false
                             model.dismissError()
                             completedSetup = true
-                        }, test: { showTest = true }, router: { sheet = .router })
+                        }, test: { showTest = true })
                 } else {
                     // Without the room, the same page scrolls.
                     ViewThatFits(in: .vertical) {
@@ -120,23 +154,39 @@ struct LiveView: View {
                 switch panel {
                 case .settings:
                     SettingsPage(
-                        paired: setup.paired, signedIn: model.signedIn, canSignIn: setup.paired && (model.readyForLogin || model.brain.routed),
-                        brain: model.brain, use: model.use,
+                        paired: setup.paired, signedIn: model.signedIn,
+                        brain: model.brain, links: model.links, use: model.use,
                         go: { step in
                             afterSheet = step
                             sheet = nil
-                        }, signOut: model.signOut, close: { sheet = nil })
+                        }, signOut: { model.signOut(model.brain); reintroduce() }, close: { sheet = nil })
                 case .help: HelpPage { sheet = nil }
-                case .router:
-                    RouterPage(connect: {
-                        afterSheet = .router
-                        sheet = nil
-                    }, paste: { key in
-                        let trouble = await model.connect(key: key)
-                        if trouble == nil { sheet = nil }
+                case .router(let brain):
+                    RouterPage(brain: brain, paste: { key in
+                        let trouble = await model.connect(key: key, to: brain)
+                        if trouble == nil, !Task.isCancelled { sheet = nil }
                         return trouble
+                    }, signIn: {
+                        // The browser needs the screen this page is on.
+                        afterSheet = .signIn(brain)
+                        sheet = nil
                     }, close: { sheet = nil })
                 }
+            }
+        }
+        // Another AI may have been chosen in Settings meanwhile.
+        .onChange(of: model.brain) { _, brain in
+            picked = nil
+            if introStep == .model, !brain.routed { introStep = .welcome }
+        }
+        .onChange(of: introducing) { _, showing in
+            if !showing {
+                picked = nil
+                introStep = .welcome
+            } else if model.fault != nil {
+                // The sign-in ran out. Its page says so.
+                picked = model.loginFailed ?? model.brain
+                introStep = .connect
             }
         }
         .onChange(of: setup.paired) { _, paired in
@@ -147,6 +197,8 @@ struct LiveView: View {
         .onAppear {
             // Setup often ends in a restart. Pick it up where it stopped.
             if setup.paired && !completedSetup { pendingCheck = true }
+            // Set up before there was an intro.
+            if completedSetup || setup.paired && model.signedIn { introduced = true }
         }
         .onChange(of: setup.pairingRevision) { _, _ in
             // A successful replacement keeps paired == true. It must still
@@ -158,11 +210,11 @@ struct LiveView: View {
         .onChange(of: model.needsPairing) { _, needed in
             if needed { completedSetup = false }
         }
-        .task(id: pendingCheck && scene == .active && idle && sheet == nil && !showTest) {
-            guard pendingCheck, setup.paired, scene == .active, idle, sheet == nil, !showTest else { return }
+        .task(id: mayCheck) {
+            guard mayCheck, setup.paired else { return }
             // Returning from Settings can produce more than one activation.
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-            guard pendingCheck, setup.paired, scene == .active, idle, sheet == nil, !showTest,
+            guard mayCheck, setup.paired,
                 UIApplication.shared.isProtectedDataAvailable
             else { return }
             pendingCheck = false
@@ -192,10 +244,14 @@ struct LiveView: View {
 
     private var header: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 6) {
+            if let back {
+                tool("Back", "chevron.left", id: "flight.back", perform: back).padding(.leading, -12)
+            } else {
+              HStack(spacing: 6) {
                 FlightPointer().fill(FlightPalette.ink).frame(width: 17, height: 17).accessibilityHidden(true)
                 Text("Mobile Dive").font(.headline).tracking(-0.3)
                     .lineLimit(1).minimumScaleFactor(0.72).accessibilityAddTraits(.isHeader)
+              }
             }
             Spacer(minLength: 8)
             if live {
@@ -212,6 +268,7 @@ struct LiveView: View {
                     tool("Close setup", "xmark", id: "flight.skip") {
                         pendingCheck = false
                         model.dismissError()
+                        introduced = true
                         completedSetup = true
                     }
                 }
@@ -279,7 +336,7 @@ struct LiveView: View {
             return "Ready when you are"
         case .waking, .connecting: return model.checking ? "Checking your iPhone" : "Getting ready"
         case .sharing: return "Share your screen"
-        case .live: return model.ask == nil ? "Listening" : "Allow this step?"
+        case .live: return model.ask != nil ? "Allow this step?" : model.hold != nil ? "One moment" : "Listening"
         case .testing: return "Checking your iPhone"
         case .stopping: return model.status.isEmpty ? "Ending the call" : "Getting ready"
         }
@@ -291,7 +348,7 @@ struct LiveView: View {
         if !model.status.isEmpty && model.phase != .idle { return model.status }
         switch model.phase {
         case .idle: return micDenied ? "\(model.brain.name) needs to hear you." : model.checked ? "\(model.brain.name) can control this iPhone. The local VPN is off again." : ""
-        case .live: return "Use any app. Come back here to reply or stop."
+        case .live: return model.hold ?? "Use any app. Come back here to reply or stop."
         case .waking, .connecting, .testing: return "Keep Mobile Dive open."
         case .sharing, .stopping: return ""
         }
@@ -380,7 +437,10 @@ struct LiveView: View {
         } else if interrupted, let fault = model.fault, fault.fix == .pair {
             primary("Pair again", id: "repair", perform: setup.pair)
         } else if !model.signedIn {
-            primary("Connect \(model.brain.account)", id: "connect") { model.signIn() }
+            primary("Connect \(model.brain.account)", id: "connect") { sheet = .router(model.brain) }
+        } else if interrupted, model.fault?.fix == .signIn, let brain = model.loginFailed ?? (model.brain.routed ? model.brain : nil) {
+            // Another try with the same key or sign-in wouldn't help.
+            primary("Connect \(brain.account)", id: "connect") { sheet = .router(brain) }
         } else if micDenied {
             primary("Open Settings", id: "microphone", perform: AppSettings.open)
         } else {
@@ -395,10 +455,16 @@ struct LiveView: View {
     }
     @ViewBuilder private var disclosure: some View {
         if settled {
-            Text(voiceNote ?? (model.brain.routed ? "\(RouterSetup.saved.hands.maker) gets your screen and ElevenLabs your voice during a call."
-                : "OpenAI sees your screen and hears you during a call."))
+            Text(voiceNote ?? Self.shared(model.brain))
                 .font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(2).multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .center)
                 .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .center)
+        }
+    }
+    private static func shared(_ brain: Brain) -> String {
+        switch brain {
+        case .mix: "Claude gets your screen and your words during a call. Your voice stays on this iPhone."
+        case .skydive: "OpenAI sees your screen and hears you during a call."
+        case .router: "OpenRouter and the model’s maker get your screen and your words during a call. Your voice stays on this iPhone."
         }
     }
     /// Only while the voice for spoken replies is on its way.
@@ -431,12 +497,13 @@ struct LiveView: View {
             idle, !showTest, page == nil
         else { return }
         switch action {
-        case .signIn: if model.brain.routed { sheet = .router } else { model.signIn() }
-        case .router: model.signIn(.mix)
+        case .connect(let brain): sheet = .router(brain)
+        case .signIn(let brain): model.signIn(brain)
         case .pair: setup.pair()
         case .guide:
             model.pairingChanged()
             completedSetup = false
+            reintroduce()
         case .check: model.checkConnection()
         case .test: showTest = true
         case .forget: setup.forget()

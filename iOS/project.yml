@@ -62,9 +62,10 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
-        NSLocalNetworkUsageDescription: Pair this iPhone for on-device control while you share your screen with Skydive.
+        NSLocalNetworkUsageDescription: Pair this iPhone for on-device control while you share your screen with it.
         NSCameraUsageDescription: "The WebRTC library supports camera video. Mobile Dive shares only your screen and microphone during a session and does not request camera access."
-        NSMicrophoneUsageDescription: Your voice and the entire shared screen go to OpenAI during your Skydive session.
+        NSMicrophoneUsageDescription: Your voice is turned into text on this iPhone. Claude gets that text and pictures of the shared screen during a call, or OpenRouter if you choose it. If you choose Skydive, OpenAI gets your voice and screen.
+        NSSpeechRecognitionUsageDescription: Your voice is turned into text on this iPhone during a call.
         UIBackgroundModes: [audio, screen-capture]
         NSBonjourServices: ["_remotepairing-pairable-host._tcp", "_remotepairing._tcp"]
         BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).pairing.*"]

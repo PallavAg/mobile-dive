@@ -60,3 +60,7 @@ Spoken replies use FluidAudio by FluidInference and Paradee-8M by Sahil Mahendra
 
 Keyboard layouts are adapted from Unicode CLDR release 43, keyboards/osx.
 See iOS/App/Unicode-License.txt for the copyright notice and license.
+
+Claude, Skydive and OpenRouter icons
+The app shows its own burst with a pointer for Claude. The names and the Skydive and OpenRouter icons
+belong to their owners and only name each service.

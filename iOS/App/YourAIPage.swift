@@ -4,25 +4,58 @@ import SwiftUI
 /// the next call.
 struct YourAIPage: View {
     let brain: Brain
+    let links: Set<Brain>
     let use: (Brain) -> Void
-    @State private var setup = RouterSetup.saved
+    let connect: (Brain) -> Void
 
     var body: some View {
         ChoicePage(title: "Your AI") {
-            FlightSection(footer: brain == .skydive ? "OpenAI hears you and sees your screen." : nil, inset: 18) {
-                Pick(title: "Skydive", note: "With your ChatGPT plan", chosen: brain == .skydive) { use(.skydive) }.accessibilityIdentifier("ai.skydive")
-                Pick(title: "Your own mix", note: "Through OpenRouter. Experimental", chosen: brain == .mix) { use(.mix) }.accessibilityIdentifier("ai.mix")
+            FlightSection(footer: brain == .skydive ? "OpenAI hears you and sees your screen." : nil, inset: 76) {
+                ForEach(Brain.allCases) { one in
+                    AIRow(brain: one, state: one == brain && links.contains(one) ? .used : links.contains(one) ? .linked : .open) {
+                        if links.contains(one) { use(one) } else { connect(one) }
+                    }
+                }
             }
-            if brain == .mix { MixSections(setup: $setup) }
+            if let service = brain.service { MixSections(service: service).id(service) }
         }
-        .onChange(of: setup) { _, next in RouterSetup.saved = next }
+    }
+}
+private struct AIRow: View {
+    enum Status { case used, linked, open }
+    let brain: Brain
+    let state: Status
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                AIIcon(brain: brain, size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(brain.title).font(.headline)
+                    Text(state == .used ? "In use" : state == .linked ? "Connected" : "Not connected").font(.footnote).foregroundStyle(FlightPalette.detail)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if state == .used { Image(systemName: "checkmark").font(.body.weight(.bold)).foregroundStyle(FlightPalette.good).padding(.trailing, 6) }
+                else {
+                    Text(state == .linked ? "Use" : "Connect").font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 36)
+                        .background(FlightPalette.soft, in: Capsule())
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12).contentShape(Rectangle())
+        }
+        .buttonStyle(RowButton()).accessibilityElement(children: .combine)
+        .accessibilityAddTraits(state == .used ? [.isButton, .isSelected] : .isButton).accessibilityIdentifier("ai." + brain.rawValue)
     }
 }
 
 private struct MixSections: View {
-    @Binding var setup: RouterSetup
-    @State private var credit: Double?
+    let service: RouterService
+    @State private var setup: RouterSetup
     @State private var last = RouterTally.last
+    init(service: RouterService) {
+        self.service = service
+        _setup = State(initialValue: .saved(service))
+    }
 
     var body: some View {
         FlightSection(footer: footer) { Tradeoff(setup: $setup).padding(18) }
@@ -31,30 +64,19 @@ private struct MixSections: View {
                 FlightRow(title: "Sees and taps", icon: "hand.tap") { RowArrow(value: "\(setup.hands.name)") }
             }
             .buttonStyle(RowButton()).accessibilityIdentifier("ai.hands")
-            NavigationLink { EarsPage(ears: $setup.ears) } label: {
-                FlightRow(title: "Hears you", icon: "ear") { RowArrow(value: "\(setup.ears.name)") }
-            }
-            .buttonStyle(RowButton()).accessibilityIdentifier("ai.ears")
             NavigationLink { AdvancedPage(setup: $setup) } label: {
                 FlightRow(title: "Advanced", icon: "slider.horizontal.3") { RowArrow(value: setup.changes == 0 ? nil : "\(setup.changes) changed") }
             }
             .buttonStyle(RowButton()).accessibilityIdentifier("ai.advanced")
         }
-        FlightSection(footer: "ElevenLabs hears you. \(setup.hands.maker) sees your screen.") {
+        FlightSection(footer: service == .claude ? "This iPhone hears you. Claude gets your words and sees your screen."
+            : "This iPhone hears you. OpenRouter and the model’s maker get your words and see your screen.") {
             if let last {
                 FlightRow(title: "Last call", note: "\(words(last))", icon: "clock")
             }
-            Link(destination: URL(string: "https://openrouter.ai/activity")!) {
-                FlightRow(title: "OpenRouter credit", icon: "creditcard") {
-                    HStack(spacing: 6) {
-                        if let credit { Text(credit, format: .currency(code: "USD")).foregroundStyle(FlightPalette.detail).monospacedDigit() }
-                        RowArrow(leaves: true)
-                    }
-                }
-            }
-            .buttonStyle(RowButton())
+            UsageLink(service: service)
         }
-        .task { credit = await RouterCatalog.credit() }
+        .onChange(of: setup) { _, next in next.save() }
     }
     private var footer: LocalizedStringKey? {
         if setup.hands.passed == nil { return "Not tested by us." }
@@ -73,7 +95,7 @@ private struct Tradeoff: View {
     private var place: Binding<Double> {
         Binding(get: { Double((setup.preset ?? .balanced).rawValue) }, set: { value in
             guard let preset = RouterSetup.Preset(rawValue: Int(value.rounded())), preset != setup.preset else { return }
-            setup.hands = preset.model
+            setup.hands = preset.model(setup.hands.service)
         })
     }
     var body: some View {
@@ -107,7 +129,7 @@ private struct Tradeoff: View {
         }
     }
 }
-private struct Fact: View {
+struct Fact: View {
     let value: String?
     let label: LocalizedStringKey
     var body: some View {
@@ -124,66 +146,61 @@ enum ModelPrice {
     }
     static func seconds(_ value: Double) -> String { "\(value.formatted(.number.precision(.fractionLength(1)))) s" }
 }
-private extension RouterModel {
+extension RouterModel {
     var each: Double? { cents.map { $0 / 10 } }
-}
-
-private struct EarsPage: View {
-    @Binding var ears: RouterSetup.Ears
-    var body: some View {
-        ChoicePage(title: "Hears you") {
-            FlightSection(footer: "Both understand many languages.", inset: 18) {
-                ForEach(RouterSetup.Ears.allCases) { option in
-                    Pick(title: "\(option.name)", note: option.foresees ? "Can tell when you’re about to finish" : "Waits until you’ve finished",
-                        chosen: option == ears) { ears = option }
-                }
-            }
-        }
+    var facts: String {
+        [maker, pace.map(ModelPrice.seconds), passed.map { "\($0) of \(RouterModel.trials)" }, each.map(ModelPrice.words)]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 }
 
 private struct HandsPage: View {
     @Binding var hands: RouterModel
-    @State private var others = [RouterModel]()
-    @State private var failed = false
-    @State private var query = ""
-    private var found: [RouterModel] {
-        let words = query.trimmingCharacters(in: .whitespaces)
-        let known = Set(RouterModel.tested.map(\.id))
-        return others.filter { !known.contains($0.id) && (words.isEmpty || $0.name.localizedStandardContains(words) || $0.maker.localizedStandardContains(words)) }
-    }
     var body: some View {
         ChoicePage(title: "Sees and taps") {
-            if query.isEmpty {
-                FlightSection(title: "Tested on an iPhone screen", footer: "Time a step, tests passed, cost a request.", inset: 18) {
-                    ForEach(RouterModel.tested) { model in row(model) }
-                }
+            FlightSection(title: "Tested on an iPhone screen", footer: "Time a step, tests passed, cost a request.", inset: 18) {
+                ForEach(RouterModel.tested(hands.service)) { model in row(model) }
             }
-            if !RouterModel.tested.contains(where: { $0.id == hands.id }), query.isEmpty {
-                FlightSection(title: "Your pick", inset: 18) { row(hands) }
+            if !RouterModel.tested(hands.service).contains(where: { $0.id == hands.id }) {
+                FlightSection(title: "Your pick", footer: "Not tested by us.", inset: 18) { row(hands) }
             }
-            FlightSection(title: "Everything else on OpenRouter", footer: "Not tested by us. Some will miss.", inset: 18) {
-                if found.isEmpty {
-                    Text(failed ? "Couldn’t load the list. Check your connection." : others.isEmpty ? "Loading…" : "No match.")
-                        .font(.subheadline).foregroundStyle(FlightPalette.detail).padding(18).frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    ForEach(found.prefix(query.isEmpty ? 12 : 40)) { model in row(model) }
-                }
-            }
-        }
-        .searchable(text: $query, prompt: "Search models")
-        .task {
-            guard others.isEmpty else { return }
-            do { others = try await RouterCatalog.models(); failed = others.isEmpty } catch { failed = true }
+            if hands.service == .openRouter { ModelList(hands: $hands) }
         }
     }
     private func row(_ model: RouterModel) -> some View {
-        Pick(title: "\(model.name)", note: "\(facts(model))", chosen: model.id == hands.id) { hands = model }
+        Pick(title: "\(model.name)", note: "\(model.facts)", chosen: model.id == hands.id) { hands = model }
     }
-    private func facts(_ model: RouterModel) -> String {
-        [model.maker, model.pace.map(ModelPrice.seconds), model.passed.map { "\($0) of \(RouterModel.trials)" },
-         model.each.map { (model.pace == nil && $0 >= 1 ? "about " : "") + ModelPrice.words($0) }]
-            .compactMap { $0 }.joined(separator: " · ")
+}
+
+/// Everything on OpenRouter that can see a screen and use tools.
+struct ModelList: View {
+    @Binding var hands: RouterModel
+    @State private var all = [RouterModel]()
+    @State private var query = ""
+    @State private var failed = false
+    private var found: [RouterModel] {
+        query.isEmpty ? all : all.filter { ($0.maker + " " + $0.name + " " + $0.id).localizedStandardContains(query) }
+    }
+    var body: some View {
+        FlightSection(title: "All models", footer: "They can see and tap. Prices are estimates, and only the tested ones were tried here.", inset: 18) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").foregroundStyle(FlightPalette.detail).accessibilityHidden(true)
+                TextField("Find a model", text: $query).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("models.find")
+            }
+            .padding(.horizontal, 18).frame(minHeight: 54)
+            if failed {
+                Button { Task { await load() } } label: { FlightRow(title: "Couldn’t get the list", note: "Check your connection and tap to try again.") }.buttonStyle(RowButton())
+            } else if all.isEmpty {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 54)
+            }
+            ForEach(found.prefix(60)) { one in Pick(title: "\(one.name)", note: "\(one.facts)", chosen: one.id == hands.id) { hands = one } }
+        }
+        .task { await load() }
+    }
+    private func load() async {
+        failed = false
+        all = (try? await RouterCatalog.models()) ?? []
+        failed = all.isEmpty && !Task.isCancelled
     }
 }
 

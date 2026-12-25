@@ -81,7 +81,6 @@ import Foundation
             check(!fault.message.isEmpty && fault.message.count<=190,"\(fault.label) message length \(fault.message.count)")
             check(![70,74].contains(fault.code) == !fault.steps.isEmpty,"\(fault.label) says what to do")
             check(fault.steps.allSatisfy{$0.hasSuffix(".") && $0.count<=190},"\(fault.label) steps are sentences")
-            check(fault.link.absoluteString.hasSuffix("Troubleshooting.md#md-\(fault.code)"),"guide link")
             check(fault.traced("x").trace=="x" && fault.traced("x")==fault,"a trace never changes identity")
         }
         // Every outcome maps to one explained failure.
@@ -117,6 +116,16 @@ import Foundation
         }
         let sections=text.components(separatedBy:"\n### MD-").dropFirst().compactMap{Int($0.prefix(2))}
         check(Set(sections)==Set(FlightFault.all.map(\.code)) && sections.count==FlightFault.all.count,"no stale sections")
+        // The app shows this same file.
+        let read=GuideText.read(text)
+        for fault in FlightFault.all {
+            let about=read.first {$0.code==fault.label}
+            check(about?.title.isEmpty==false && about?.pieces.isEmpty==false && about?.chapter.isEmpty==false,"\(fault.label) in the app")
+        }
+        check(read.first {$0.code=="MD-31"}?.pieces.contains {if case .steps(let steps)=$0 {return steps.count>1};return false}==true,"steps stay steps")
+        check(Set(read.map(\.id)).count==read.count,"one page for each section")
+        let words=read.flatMap(\.pieces).flatMap { piece->[String] in switch piece {case .words(let one):[one];case .steps(let some),.points(let some):some} }
+        check(!words.contains {$0.isEmpty || $0.contains("](") || $0.contains("`") || $0.contains("|")},"no markup left over")
     }
 
     static func ports() {

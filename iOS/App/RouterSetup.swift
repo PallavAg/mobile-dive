@@ -7,11 +7,12 @@ struct RouterModel: Codable, Identifiable, Hashable, Sendable {
     var maker: String
     /// Claude and GPT count in pixels of the picture, others in thousandths.
     var pixels: Bool
+    /// How much it thinks before a step. Thinking costs time on every one.
+    var effort = "low"
     /// GPT sends one step at a time, so its tap can carry the next ones along.
     var chains: Bool?
-    /// OpenRouter's `reasoning` setting as JSON. Thinking first costs time on every step.
+    /// OpenRouter's `reasoning` setting as JSON, and more settings such as a faster tier.
     var reasoning: String?
-    /// More request settings as JSON, such as a faster service tier.
     var extra: String?
     /// Our own test, if it took part: seconds to choose a step, requests done
     /// right out of `trials`, and what ten requests cost in US cents.
@@ -19,20 +20,26 @@ struct RouterModel: Codable, Identifiable, Hashable, Sendable {
     var passed: Int?
     var cents: Double?
 
-    /// One the owner named that isn't in OpenRouter's list.
+    /// OpenRouter puts the maker first, as in `openai/gpt-6.1-terra`. Everything
+    /// about a request follows from this, so a key can't reach the wrong service.
+    var service: RouterService { id.contains("/") ? .openRouter : .claude }
+
+    /// One the owner named.
     static func named(_ id: String) -> Self {
         let parts = id.split(separator: "/", maxSplits: 1).map(String.init)
-        return Self(id: id, name: parts.last ?? id, maker: parts.count > 1 ? parts[0].capitalized : "OpenRouter",
-                    pixels: counted(id), chains: id.hasPrefix("openai/") ? true : nil)
+        if parts.count > 1 { return Self(id: id, name: parts[1], maker: parts[0].capitalized, pixels: counted(id), chains: chained(id)) }
+        let name = id.split(separator: "-").map(\.capitalized).joined(separator: " ")
+        return Self(id: id, name: name, maker: "Anthropic", pixels: counted(id))
     }
-    static func counted(_ id: String) -> Bool { ["anthropic/", "openai/"].contains { id.hasPrefix($0) } }
+    static func counted(_ id: String) -> Bool { ["claude-", "anthropic/", "openai/"].contains { id.hasPrefix($0) } }
+    static func chained(_ id: String) -> Bool? { id.hasPrefix("openai/") ? true : nil }
 }
 
 /// The owner's own request settings, on top of whichever model is chosen.
 /// Nil keeps ours.
 struct RouterTuning: Codable, Equatable, Sendable {
     enum Thinking: String, Codable, CaseIterable, Identifiable, Sendable {
-        case off, minimal, low, medium, high
+        case low, medium, high
         var id: String { rawValue }
     }
     var thinking: Thinking?
@@ -40,7 +47,6 @@ struct RouterTuning: Codable, Equatable, Sendable {
     var side: Int?
     /// Whether taps count in pixels of the picture or in thousandths of it.
     var pixels: Bool?
-    var temperature: Double?
     /// Added to the instructions, and JSON added to every request.
     var words: String?
     var json: String?
@@ -52,21 +58,13 @@ struct RouterTuning: Codable, Equatable, Sendable {
         return try? JSONSerialization.jsonObject(with: Data(plain.utf8)) as? [String: Any]
     }
     var changes: Int {
-        [thinking != nil, side != nil, pixels != nil, temperature != nil, words?.isEmpty == false, Self.object(json)?.isEmpty == false].count { $0 }
+        [thinking != nil, side != nil, pixels != nil, words?.isEmpty == false, Self.object(json)?.isEmpty == false].count { $0 }
     }
 }
 
-/// What listens, what acts and how eager both are.
+/// What acts and how eager it is.
 struct RouterSetup: Codable, Equatable, Sendable {
-    enum Ears: String, Codable, CaseIterable, Identifiable, Sendable {
-        case scribe3 = "elevenlabs/scribe-v3-live", scribe2 = "elevenlabs/scribe-v2-realtime"
-        var id: String { rawValue }
-        var name: String { self == .scribe3 ? "Scribe v3 Live" : "Scribe v2 Realtime" }
-        /// v3 also says how likely it is that the owner has finished.
-        var foresees: Bool { self == .scribe3 }
-    }
     var hands: RouterModel
-    var ears = Ears.scribe3
     /// Think as soon as the owner seems to have finished, and open a named app
     /// while they are still talking.
     var eager = true
@@ -84,8 +82,18 @@ struct RouterSetup: Codable, Equatable, Sendable {
 
     /// Everything in a request but its words, picture and tools.
     func options(for hands: RouterModel) -> [String: Any] {
+        if hands.service == .openRouter { return routed(hands) }
+        let effort = tuning.thinking?.rawValue ?? hands.effort
+        // Thoughts count toward the length of an answer.
+        var body: [String: Any] = ["model": hands.id, "stream": true, "max_tokens": effort == "low" ? 4096 : 16_000, "output_config": ["effort": effort]]
+        for (key, value) in RouterTuning.object(tuning.json) ?? [:] where !["messages", "tools", "system", "stream"].contains(key) { body[key] = value }
+        return body
+    }
+
+    private func routed(_ hands: RouterModel) -> [String: Any] {
+        // Only providers that keep nothing, and the quickest of them.
         var body: [String: Any] = [
-            "model": hands.id, "stream": true, "temperature": tuning.temperature ?? 0, "max_tokens": 1200, "tool_choice": "auto",
+            "model": hands.id, "stream": true, "temperature": 0, "max_tokens": 1200, "tool_choice": "auto",
             "provider": ["sort": "latency", "data_collection": "deny"], "usage": ["include": true],
         ]
         func add(_ json: String?) {
@@ -97,32 +105,31 @@ struct RouterSetup: Codable, Equatable, Sendable {
         add(hands.extra)
         body["reasoning"] = RouterTuning.object(hands.reasoning)
         if let thinking = tuning.thinking {
-            body["reasoning"] = ["effort": thinking == .off ? "none" : thinking.rawValue]
+            body["reasoning"] = ["effort": thinking.rawValue]
             // Thoughts count toward the length of an answer.
-            if [.medium, .high].contains(thinking) { body["max_tokens"] = 8000 }
+            if thinking != .low { body["max_tokens"] = 8000 }
         }
         add(tuning.json)
         return body
     }
 
-    private static let slot = "router-setup"
-    @MainActor private static var kept: Self?
-    @MainActor static var saved: Self {
-        get {
-            if let kept { return kept }
-            let read = UserDefaults.standard.data(forKey: slot).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }.map { setup in
-                // Tested models keep the settings this version of the app ships.
-                var setup = setup
-                if let known = RouterModel.tested.first(where: { $0.id == setup.hands.id }) { setup.hands = known }
-                return setup
-            } ?? Self(hands: Preset.balanced.model)
-            kept = read
-            return read
-        }
-        set {
-            kept = newValue
-            UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: slot)
-        }
+    /// Each service keeps a setup of its own, so switching loses nothing.
+    private static func slot(_ service: RouterService) -> String { service == .claude ? "router-setup" : "router-setup.openrouter" }
+    @MainActor private static var kept = [RouterService: Self]()
+    static func first(_ service: RouterService) -> Self { Self(hands: (service == .claude ? Preset.balanced : .fastest).model(service)) }
+    @MainActor static func saved(_ service: RouterService) -> Self {
+        if let setup = kept[service] { return setup }
+        let read = UserDefaults.standard.data(forKey: slot(service)).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
+        var setup = read.flatMap { $0.hands.service == service ? $0 : nil } ?? first(service)
+        // Tested models keep the settings this version of the app ships.
+        if let known = RouterModel.tested(service).first(where: { $0.id == setup.hands.id }) { setup.hands = known }
+        kept[service] = setup
+        return setup
+    }
+    @MainActor func save() {
+        let service = hands.service
+        Self.kept[service] = self
+        UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: Self.slot(service))
     }
 
     /// Three places between fast and careful.
@@ -130,7 +137,7 @@ struct RouterSetup: Codable, Equatable, Sendable {
         case fastest, balanced, careful
         var id: Int { rawValue }
     }
-    var preset: Preset? { Preset.allCases.first { $0.model.id == hands.id } }
+    var preset: Preset? { Preset.allCases.first { $0.model(hands.service).id == hands.id } }
 }
 
 /// The last call, in numbers only. Shown to its owner, kept on this phone.
@@ -150,56 +157,5 @@ struct RouterTally: Codable, Equatable, Sendable {
     }
     static func middle(_ values: [Double]) -> Double? {
         values.isEmpty ? nil : values.sorted()[values.count / 2]
-    }
-}
-
-/// OpenRouter's public list and the owner's own balance.
-enum RouterCatalog {
-    static func models() async throws -> [RouterModel] {
-        let (data, _) = try await URLSession(configuration: .ephemeral).data(from: URL(string: "https://openrouter.ai/api/v1/models")!)
-        return read(data)
-    }
-    /// Only models that can see a picture and answer with steps.
-    static func read(_ data: Data) -> [RouterModel] {
-        let all = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["data"] as? [[String: Any]] ?? []
-        return all.compactMap { entry in
-            guard let id = entry["id"] as? String, !id.contains(":"), !id.hasPrefix("~"), !id.hasPrefix("openrouter/"),
-                  let shape = entry["architecture"] as? [String: Any],
-                  (shape["input_modalities"] as? [String])?.contains("image") == true, (shape["output_modalities"] as? [String])?.contains("text") == true,
-                  (entry["supported_parameters"] as? [String])?.contains("tools") == true else { return nil }
-            if let known = RouterModel.tested.first(where: { $0.id == id }) { return known }
-            let full = entry["name"] as? String ?? id, parts = full.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            let price = entry["pricing"] as? [String: Any]
-            func cost(_ key: String) -> Double { Double(price?[key] as? String ?? "") ?? 0 }
-            let thought = entry["reasoning"] as? [String: Any], efforts = thought?["supported_efforts"] as? [String] ?? []
-            let calm = thought == nil ? nil : thought?["mandatory"] as? Bool == true
-                ? ["minimal", "low", "medium"].first(where: efforts.contains).map { "{\"effort\":\"\($0)\"}" } : #"{"enabled":false}"#
-            // About seven steps a request, 3,000 tokens in and 70 out each.
-            let cents = 10 * 7 * (3000 * cost("prompt") + 70 * cost("completion")) * 100
-            return RouterModel(id: id, name: parts.last ?? id, maker: parts.count > 1 ? parts[0] : id.split(separator: "/").first.map { $0.capitalized } ?? "",
-                               pixels: RouterModel.counted(id), chains: id.hasPrefix("openai/") ? true : nil, reasoning: calm, cents: cents > 0 ? cents : nil)
-        }
-    }
-    /// A model by its full name on OpenRouter. The part after a colon, such as
-    /// `:nitro`, picks how it runs, and the list leaves it out.
-    static func find(_ id: String, in list: [RouterModel]) -> RouterModel? {
-        let plain = id.split(separator: ":").first.map(String.init) ?? id
-        guard var found = list.first(where: { $0.id == plain }) else { return nil }
-        if plain != id { found = RouterModel(id: id, name: "\(found.name) (\(id.dropFirst(plain.count + 1)))", maker: found.maker, pixels: found.pixels, chains: found.chains, reasoning: found.reasoning) }
-        return found
-    }
-    /// What is left on the key, in dollars. Nil when it has no limit.
-    static func credit() async -> Double? {
-        guard let key = RouterVault.read(), let (data, _) = try? await about(key),
-              let body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["data"] as? [String: Any] else { return nil }
-        return body["limit_remaining"] as? Double
-    }
-    static func accepts(_ key: String) async throws -> Bool {
-        (try await about(key).1 as? HTTPURLResponse)?.statusCode == 200
-    }
-    private static func about(_ key: String) async throws -> (Data, URLResponse) {
-        var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/key")!, timeoutInterval: 10)
-        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-        return try await URLSession(configuration: .ephemeral).data(for: request)
     }
 }

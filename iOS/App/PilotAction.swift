@@ -487,7 +487,7 @@ enum PilotReply {
             switch self {
             case .question: return "Question"
             case .answer: return "Answer"
-            case .note: return "Skydive"
+            case .note: return "Mobile Dive"
             }
         }
     }

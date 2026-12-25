@@ -12,6 +12,8 @@ rsync -a --delete iOS/Route/ "$src/Route/"
 rsync -a --delete iOS/Controls/ "$src/Controls/"
 rsync -a --delete --exclude .build --exclude .swiftpm iOS/Voice/ "$src/Voice/"
 cp iOS/{project.yml,Flight.entitlements} "$src/"
+# The app shows the same guide.
+cp Docs/Troubleshooting.md "$src/App/Guide.txt"
 ln -sfn "$repo/build/SDK/WebRTC.xcframework" "$src/WebRTC.xcframework"
 rsync -a --delete "$vendor/" "$d/engine/"
 cd "$d/engine/RoamRun/RoamRunDevice"

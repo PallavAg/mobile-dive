@@ -1,45 +1,20 @@
 import SwiftUI
-import UIKit
 
-/// The second way in: models its owner picks, paid for through OpenRouter.
+/// Connecting one AI later on, over whatever is open.
 struct RouterPage: View {
-    let connect: () -> Void
-    /// Says what was wrong with the key, or nothing once it is saved.
+    let brain: Brain
     let paste: (String) async -> String?
+    let signIn: () -> Void
     let close: () -> Void
-    @State private var trouble: String?
-    @State private var checking = false
 
     var body: some View {
-        FlightPage(title: "OpenRouter", id: "router.done", close: close) {
-            FlightTitle(title: "Pick your own models", words: "No ChatGPT plan needed. Experimental.")
-            FlightSection {
-                FlightRow(title: "Pay as you go", note: "About 7¢ a request or 22¢ an hour. $1 is enough to start.", icon: "creditcard")
-                FlightRow(title: "What is shared", note: "ElevenLabs hears you. Your model sees the screen.", icon: "eye")
-            }
+        FlightPage(title: "\(brain.title)", id: "router.done", close: close) {
+            AIIcon(brain: brain, size: 72)
+            FlightTitle(title: ConnectFacts.title(brain), words: ConnectFacts.words(brain))
+            ConnectFacts(brain: brain)
         } bottom: {
-            VStack(spacing: 6) {
-                if let trouble {
-                    Text(trouble).font(.subheadline.weight(.medium)).multilineTextAlignment(.center).padding(.bottom, 4)
-                        .accessibilityIdentifier("router.trouble")
-                }
-                Button("Connect OpenRouter", action: connect).buttonStyle(FlightButton()).accessibilityIdentifier("router.connect")
-                Button(checking ? "Checking…" : "Paste a key instead", action: add).buttonStyle(FlightTextButton()).disabled(checking)
-                    .accessibilityIdentifier("router.paste")
-            }
-            .frame(maxWidth: 480).frame(maxWidth: .infinity).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 6)
-        }
-    }
-    private func add() {
-        guard let key = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines), key.hasPrefix("sk-or-") else {
-            trouble = "Copy a key from openrouter.ai first. It starts with sk-or-."
-            return
-        }
-        checking = true
-        trouble = nil
-        Task {
-            trouble = await paste(key)
-            checking = false
+            ConnectButtons(brain: brain, paste: paste, signIn: signIn, other: close)
+                .frame(maxWidth: 480).frame(maxWidth: .infinity).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 6)
         }
     }
 }

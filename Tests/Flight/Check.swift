@@ -82,6 +82,9 @@ import XCTest
         let app=open("--test-paired","--test-signed-in","--test-not-found")
         defer {app.terminate()}
         connection(app,"flight.guide").tap()
+        // The guide starts at the AI in use.
+        button(app,"flight.connect").tap()
+        button(app,"flight.continue").tap()
         button(app,"flight.verify").tap()
         visible(app,"Controls aren’t running")
         XCTAssertTrue(app.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH %@","Step 1. Check that Developer Mode is on")).firstMatch.waitForExistence(timeout:6))
@@ -103,32 +106,133 @@ import XCTest
         visible(app,"You’re all set")
         XCTAssertFalse(app.buttons["flight.fault.details"].exists)
     }
-    func testGuestPairingAndAccountEntry() {
-        let app = open()
+    /// Help and privacy are part of the app, not pages of another project.
+    func testHelpStaysInTheApp() {
+        let app=open("--test-paired","--test-signed-in","--test-preview","waiting")
+        visible(app,"One moment")
+        visible(app,"No answer from the internet. Still trying.")
+        capture(app,"waiting")
+        app.terminate()
+        let later=open("--test-paired","--test-signed-in")
+        defer {later.terminate()}
+        button(later,"flight.settings").tap()
+        button(later,"settings.guide").tap()
+        visible(later,"Local VPN")
+        capture(later,"guide")
+        button(later,"guide.MD-10").tap()
+        visible(later,"Allow Local Network")
+        XCTAssertTrue(later.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH %@","Step 1. Tap Open Settings")).firstMatch.waitForExistence(timeout:6))
+        capture(later,"guide-topic")
+        later.navigationBars.buttons.firstMatch.tap()
+        later.navigationBars.buttons.firstMatch.tap()
+        button(later,"settings.privacy").tap()
+        visible(later,"What leaves this iPhone")
+        capture(later,"privacy")
+    }
+    /// Choosing an AI, connecting it and picking a model come before pairing.
+    func testIntroConnectsThenPairs() {
+        let app = open("--test-key-works")
         defer { app.terminate() }
         visible(app,"Your iPhone,\nby voice")
         XCTAssertFalse(app.buttons["flight.start"].exists)
-        button(app,"flight.pair")
+        XCTAssertFalse(app.buttons["flight.pair"].exists)
+        XCTAssertFalse(app.buttons["flight.back"].exists)
         capture(app,"guest")
         button(app,"flight.help").tap()
         button(app,"flight.done")
         capture(app,"help")
         button(app,"flight.done").tap()
-        button(app,"flight.pair").tap()
-        button(app,"flight.connect")
-        visible(app,"Connect ChatGPT")
-        visible(app,"Independent app. Sign-in may say Codex.")
-        XCTAssertFalse(app.buttons["test.closeLogin"].exists)
-        capture(app,"connect")
-        // The other account explains itself before anything opens.
-        button(app,"flight.connect.other").tap()
-        button(app,"router.connect")
-        capture(app,"openrouter")
-        button(app,"router.done").tap()
+        // OpenRouter explains itself before anything is asked of it.
+        button(app,"intro.router").tap()
+        XCTAssertEqual(button(app,"flight.connect").label,"Connect OpenRouter")
         button(app,"flight.connect").tap()
+        visible(app,"Connect OpenRouter")
+        button(app,"router.paste")
+        capture(app,"openrouter")
+        button(app,"flight.back").tap()
+        // Leaving ChatGPT's page connects nothing.
+        button(app,"intro.skydive").tap()
+        button(app,"flight.connect").tap()
+        capture(app,"skydive")
+        button(app,"router.signin").tap()
         button(app,"test.closeLogin").tap()
-        button(app,"flight.connect")
-        XCTAssertFalse(app.buttons["flight.start"].exists)
+        button(app,"router.other").tap()
+        XCTAssertEqual(app.buttons["intro.skydive"].value as? String,"Not connected")
+        button(app,"intro.mix").tap()
+        button(app,"flight.connect").tap()
+        visible(app,"Connect Claude")
+        capture(app,"claude")
+        button(app,"router.paste").tap()
+        visible(app,"Claude is connected")
+        capture(app,"connected")
+        button(app,"flight.continue").tap()
+        visible(app,"Pick your model")
+        XCTAssertTrue(app.buttons["model.claude-sonnet-5-6"].isSelected)
+        button(app,"model.claude-opus-5-6").tap()
+        XCTAssertTrue(app.buttons["model.claude-opus-5-6"].isSelected)
+        capture(app,"models")
+        button(app,"flight.continue").tap()
+        button(app,"flight.pair")
+        capture(app,"pair")
+        button(app,"flight.back").tap()
+        visible(app,"Pick your model")
+        XCTAssertTrue(app.buttons["model.claude-opus-5-6"].isSelected)
+        button(app,"flight.continue").tap()
+        button(app,"flight.pair").tap()
+        visible(app,"You’re all set")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@","Claude Opus 5.6")).firstMatch.exists)
+        capture(app,"done")
+        button(app,"flight.finish").tap()
+        button(app,"flight.start")
+    }
+    /// A failed sign-in to another AI leaves a finished setup alone.
+    func testDeniedSignInKeepsSetup() {
+        let app = open("--test-paired","--test-signed-in","--test-login-denied")
+        defer { app.terminate() }
+        visible(app,"You’re all set")
+        button(app,"flight.finish").tap()
+        button(app,"flight.settings").tap()
+        button(app,"settings.brain").tap()
+        button(app,"ai.router").tap()
+        button(app,"router.signin").tap()
+        button(app,"test.closeLogin").tap()
+        visible(app,"OpenRouter needs attention")
+        XCTAssertEqual(button(app,"flight.connect").label,"Connect OpenRouter")
+        capture(app,"denied")
+        button(app,"flight.dismiss").tap()
+        visible(app,"Ready when you are")
+        button(app,"flight.start")
+    }
+    func testRefusedKeyAndRoutedModels() {
+        let app = open()
+        button(app,"flight.connect").tap()
+        button(app,"router.paste").tap()
+        visible(app,"router.trouble")
+        XCTAssertEqual(app.staticTexts["router.trouble"].label,"Claude didn’t accept that key.")
+        capture(app,"refused")
+        app.terminate()
+
+        let routed = open("--test-key-works")
+        defer { routed.terminate() }
+        button(routed,"intro.router").tap()
+        button(routed,"flight.connect").tap()
+        button(routed,"router.paste").tap()
+        visible(routed,"OpenRouter is connected")
+        button(routed,"flight.continue").tap()
+        XCTAssertTrue(button(routed,"model.openai/gpt-6.1-terra").isSelected)
+        capture(routed,"models-routed")
+        button(routed,"models.all").tap()
+        let find = routed.textFields["models.find"].firstMatch
+        XCTAssertTrue(find.waitForExistence(timeout: 6))
+        find.tap()
+        find.typeText("acme")
+        capture(routed,"models-all")
+        routed.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","seer")).firstMatch.tap()
+        XCTAssertTrue(button(routed,"model.acme/seer").isSelected)
+        // Disconnecting starts over.
+        button(routed,"flight.back").tap()
+        XCTAssertEqual(routed.buttons["intro.router"].value as? String,"Connected")
+        XCTAssertEqual(button(routed,"flight.connect").label,"Continue with OpenRouter")
     }
     func testKeyboardChoice() {
         let app = open("--test-paired", "--test-signed-in")
@@ -152,6 +256,8 @@ import XCTest
         let app = open("--test-paired", "--test-signed-in")
         button(app, "flight.settings").tap()
         button(app, "settings.brain").tap()
+        // Claude is the one chosen at first.
+        button(app, "ai.skydive").tap()
         visible(app, "OpenAI hears you and sees your screen.")
         capture(app, "ai-skydive")
         button(app, "ai.mix").tap()
@@ -186,8 +292,16 @@ import XCTest
         app.navigationBars["Advanced"].buttons.firstMatch.tap()
         visible(app, "1 changed")
         app.navigationBars["Your AI"].buttons.firstMatch.tap()
-        XCTAssertTrue(button(app, "settings.brain").label.contains("Your own mix"))
+        XCTAssertTrue(button(app, "settings.brain").label.contains("Claude"))
         capture(app, "ai-settings")
+        // One that isn't connected yet explains itself first.
+        button(app, "settings.brain").tap()
+        button(app, "ai.router").tap()
+        visible(app, "Connect OpenRouter")
+        button(app, "router.done").tap()
+        // Looking at it changed nothing.
+        button(app, "flight.settings").tap()
+        XCTAssertTrue(button(app, "settings.brain").label.contains("Claude"))
     }
     func testForegroundTouch() {
         let app = open("--test-paired")
@@ -210,7 +324,7 @@ import XCTest
         visible(app,"Touch verified","Only the actual event can confirm")
         capture(app,"target")
         app.navigationBars["Test one tap"].buttons.firstMatch.tap()
-        // Setup checked the controls by itself when the app opened.
+        // An AI still has to be connected.
         button(app,"flight.connect")
     }
     func testCheckCannotStartSharing() {
