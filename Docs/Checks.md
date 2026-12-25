@@ -192,3 +192,21 @@ Skydive was also shown drawn pictures and asked to scroll, open a menu or go to 
 Every page has the light design, and instructions are numbered steps with the buttons in bold. The 9 simulator UI tests passed, and all startup scenarios and offline tests did too. The pages were looked at on an iPhone 18 Pro and an iPhone SE simulator, with large text and with the device in Dark Mode, where the app stays light. The distribution export passed its content and signature checks. This build had not run on an iPhone before release.
 
 The new website was looked at in Chromium and WebKit. Widths were 320, 375, 390, 768, 852 × 393, 1024 and 1440 CSS pixels in Chromium, 393 and 1440 in WebKit. Its content security policy was on, and Reduce Motion and no JavaScript were tried too.
+
+## 1.0 (33) dropped calls that carry on
+
+On an iPhone 18 Pro with iOS 27.3, Skydive was shown a drawn board of twelve letters and asked to tap them in order. The call was then cut on purpose. Nothing was shared from the phone.
+
+| | Before | Now |
+|---|---|---|
+| Cut after 2 of 7 taps, request typed | Silent for the 10 seconds it was watched | Tapped the third letter 2.6 seconds later and went on |
+| Cut after 4 of 7 | Not tried | Tapped the other three in order and said it was finished |
+| Cut before the first tap | Not tried | Did all seven |
+| Cut after 4 or 5 of 12, request spoken | Not tried | Next letter 1.3 seconds later, all twelve tapped |
+| Cut after it had finished | Not tried | Stayed quiet and repeated nothing |
+
+One more cut came while the request was still being spoken. The rest of it was lost, and Skydive asked for the next letter.
+
+With no new picture for 54 seconds, Skydive closed the call with `server_closed`. With the last picture repeated every 15 seconds, the call was still open after 68. A damaged copy of the notes was turned down with `invalid_session`, which the app answers by dialling without them.
+
+Offline tests cover the replies, updates in parts, the packed pages, the repeat of the last picture and the five-second network limit. Not verified on a phone: a real move between Wi-Fi and mobile data, and a call that drops by itself during shared use.
