@@ -42,7 +42,11 @@ A written reply goes to Skydive as the owner’s words. After an answer given in
 
 **Other sound.** From build 24 a call mixes with music and videos instead of stopping them. If another app takes the microphone, the app asks for it back every 1.5 seconds and ends the call after 20. Taps wait while the microphone is gone, so the owner can always say stop. Sound from a speaker can reach the microphone, and Skydive may take it for its owner.
 
-**Dropped calls.** If the call ends without a hangup while the owner is still sharing, the app dials again up to three times on the same screen and microphone. It tells Skydive its own last message and repeats no step. A used-up allowance or a refused account ends the call at once.
+**Dropped calls.** If the call ends without a hangup while the owner is still sharing, the app dials again on the same screen and microphone: at once, then after 1, 2, 4 and 8 seconds. A used-up allowance or a refused account ends the call at once.
+
+Skydive keeps no memory of its own between calls. While one runs it sends `memory.update` messages with its tasks and sealed notes, and waits for a `memory.updated` reply to each. `CallMemory` holds them in RAM. The next call gets the tasks in its offer and the notes when it asks for them, so Skydive goes on with an unfinished task by itself and leaves a finished one alone. If it turns that down, the app tries without the notes. They go when the call ends and are never written to disk or put in a report.
+
+Two causes of drops are avoided. Skydive hangs up within a minute of the last picture, and none are sent while Mobile Dive is open or the screen is black. The app then repeats the last picture it had already sent, every 15 seconds. That one never counts as the current screen, so no step can follow from it. And the connection keeps gathering addresses, so it can move between Wi-Fi and mobile data. If the network is gone for more than five seconds, the app dials again.
 
 Skydive sends an `error` message for more than fatal problems. Once a call is running, most of them turn down one message or drop the steps that were planned, and Skydive looks again. Up to build 19 the app ended the call on every one. From build 20 it drops the step, sends a fresh screen and carries on. It ends the call for a used-up allowance, an expired session, an error before the session opened, or twelve errors with no working action between them. Skydive closes the session itself when it is over, and an error in the last five seconds is then shown as the reason.
 

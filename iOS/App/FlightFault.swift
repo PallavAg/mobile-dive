@@ -13,6 +13,8 @@ struct FlightFault: Error, Equatable, Sendable {
     var fix: Fix = .retry
     /// Fixed words and numbers for the report. Never device or account text.
     var trace: String? = nil
+    /// What Skydive answered, if it was Skydive that refused.
+    var trouble: ServiceTrouble? = nil
 
     var label: String { "MD-\(code)" }
     /// Often gone a moment later, so setup tries again by itself first. Nothing
@@ -240,7 +242,7 @@ extension FlightFault {
                 message: "OpenAI turned it down. Mobile Dive is free and has no plan of its own.",
                 steps: ["Check your ChatGPT plan. **Pro** and **Business Premium** include Skydive. Plus has a limited trial.",
                         "In the EEA, the UK and Switzerland, only **Business Premium** does.",
-                        "Other account? Sign out in Mobile Dive’s settings and connect again."]).traced(trouble.note)
+                        "Other account? Sign out in Mobile Dive’s settings and connect again."], trace: trouble.note, trouble: trouble)
         case .setup:
             message = "Skydive didn’t accept how Mobile Dive started the call."
             steps = ["Update Mobile Dive in **TestFlight**, then try again.",
@@ -252,7 +254,7 @@ extension FlightFault {
             message = "Skydive had a problem and couldn’t go on. Your setup is fine."
             steps = ["Tap **Try again**.", "If it keeps happening, tap **Details** and send the report."]
         }
-        return Self(code: 75, title: "Skydive stopped the call", message: message, steps: steps).traced(trouble.note)
+        return Self(code: 75, title: "Skydive stopped the call", message: message, steps: steps, trace: trouble.note, trouble: trouble)
     }
 
     /// OpenAI answered the request to start a call with something else.

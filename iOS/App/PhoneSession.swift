@@ -9,7 +9,7 @@ struct PilotInstructions {
     init(width:Int,height:Int,folds:Bool=false,earlier:String?=nil,aloud:Bool=false) {
         let fold=folds ? " This iPhone folds and can switch between two screens. Then the picture gets black bars. Only tap the screen between them." : ""
         let before=earlier.map {
-            " The connection dropped and is back. The user is still here. Don't greet them again. Carry on from the screen as it is."+($0.isEmpty ? "":" The last thing you told them was: \"\($0.prefix(600))\".")
+            " The connection dropped for a moment and is back. The owner is still here and may not have noticed. Don't greet them or mention it. If you were in the middle of something, go on with it now by yourself, from the screen as it is, without repeating steps that already worked. If you were done, wait for them."+($0.isEmpty ? "":" The last thing you told them was: \"\($0.prefix(600))\".")
         } ?? ""
         let voice=aloud ? " Your answers are read out loud, so you may hear your own words. Don't react to them.":""
         let typing = TypingLayout.current
@@ -38,6 +38,10 @@ private struct Incoming: Sendable {
 private final class LiveEvents: NSObject, RTCDataChannelDelegate {
     let stream: AsyncStream<Incoming>
     private let sink: AsyncStream<Incoming>.Continuation
+    /// What Skydive wants kept. It waits for the reply before it goes on, so
+    /// this never queues behind a step that is still running.
+    let notes: AsyncStream<Data>
+    private let noted: AsyncStream<Data>.Continuation
     private let lock = NSLock()
     private var ended = false
     /// Skydive took back its question or closed the call. The reader is busy
@@ -46,7 +50,8 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
     func asking() { lock.withLock { ended = false } }
 
     override init() {
-        (stream, sink) = AsyncStream.makeStream(of: Incoming.self, bufferingPolicy: .bufferingOldest(1024))
+        (stream, sink) = AsyncStream.makeStream(of: Incoming.self, bufferingPolicy: .bufferingOldest(4096))
+        (notes, noted) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .bufferingOldest(1024))
         super.init()
     }
 
@@ -72,11 +77,15 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
     func dataChannel(_ channel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
         let event = Incoming(bytes: buffer.data, arrival: ProcessInfo.processInfo.systemUptime)
         guard event.bytes.count <= 512 * 1024 else { finish(); return }
+        if CallMemory.concerns(event.bytes) {
+            if case .dropped = noted.yield(event.bytes) { finish() }
+            return
+        }
         if CallLine.takesBack(event.bytes) { lock.withLock { ended = true } }
         if case .dropped = sink.yield(event) { finish() }
     }
 
-    func finish() { lock.withLock { ended = true }; opening.continuation.finish(); sink.finish() }
+    func finish() { lock.withLock { ended = true }; opening.continuation.finish(); sink.finish(); noted.finish() }
 }
 
 
@@ -89,6 +98,9 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
     private var mic:RTCAudioTrack?
     private var video:RTCVideoTrack?
     private var events:LiveEvents?
+    private var memory=CallMemory()
+    private var refusals=0
+    private var keeper:Task<Void,Never>?
     private var cursor=PilotCursor(width:720,height:1280)
     private var receipts=[String:[String:Any]](),filed=[String]()
     private(set) var busyAt=0.0
@@ -135,6 +147,9 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
     /// Recent frames the model has: when each was captured and sent.
     private var sent=[(captured:Double,at:Double)]()
     private var switchedAt=0.0
+    /// The last picture Skydive got, and when. See HeldPicture.
+    private var held:RTCCVPixelBuffer?
+    private var pushedAt=0.0
     /// Taps chosen before the page moved no longer fit it.
     private var movedAt=0.0
     private var now:Double {LinkBox.clock}
@@ -183,6 +198,8 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         _ = Self.ssl
         let config = RTCConfiguration()
         config.sdpSemantics = .unifiedPlan
+        // Moving between Wi-Fi and mobile data keeps the same call.
+        config.continualGatheringPolicy = .gatherContinually
         let audio = input
         let factory = RTCPeerConnectionFactory(encoderFactory: RTCDefaultVideoEncoderFactory(),
                                              decoderFactory: RTCDefaultVideoDecoderFactory(), audioDevice: audio)
@@ -221,8 +238,13 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
             try Task.checkCancellation()
         }
         try await pc.setLocalDescription(offer)
-        for _ in 0..<150 where pc.iceGatheringState != .complete {
+        // Gathering never says it is done, so wait until no more addresses come.
+        var found = 0, quiet = 0
+        for _ in 0..<150 where quiet < 3 {
             try await Task.sleep(for: .milliseconds(20))
+            let count = pc.localDescription?.sdp.components(separatedBy: "a=candidate:").count ?? 1
+            quiet = count > 1 && count == found ? quiet + 1 : 0
+            found = count
         }
         try Task.checkCancellation()
         onStartup?("ice-ready")
@@ -244,6 +266,8 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         pump=nil
         pulse?.cancel()
         pulse=nil
+        keeper?.cancel()
+        keeper=nil
         beat?.finish()
         beat=nil
         mic?.isEnabled=false
@@ -260,8 +284,38 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         factory=nil
     }
 
+    func resume(after previous:any PhoneCall) {
+        guard let previous=previous as? PhoneSession else {return}
+        memory=previous.memory
+        held=previous.held
+        guard previous.busyAt==0,previous.trouble != nil else {return}
+        // Turned down before it did anything. Maybe it's the notes.
+        refusals=previous.refusals+1
+        if refusals>1 || previous.trouble?.what.kind == .setup {memory=CallMemory()}
+    }
+    private func keep(_ local:Offer) {
+        keeper=Task { [memory] in
+            for await note in local.events.notes {
+                guard !Task.isCancelled,let message=try? JSONSerialization.jsonObject(with:note) as? [String:Any] else {continue}
+                switch memory.take(message) {
+                case .message(let reply):
+                    if let data=try? JSONSerialization.data(withJSONObject:reply) {local.channel.sendData(RTCDataBuffer(data:data,isBinary:false))}
+                case .pages(let pages):
+                    for page in pages {local.channel.sendData(RTCDataBuffer(data:page,isBinary:true))}
+                case nil:break
+                }
+            }
+        }
+    }
+
     /// Another call for the same owner can't fix a used-up or refused account.
-    var mayRejoin:Bool {![ServiceTrouble.Kind.usage,.access,.setup].contains(trouble?.what.kind ?? .other)}
+    var mayRejoin:Bool {
+        switch trouble?.what.kind {
+        case .usage,.access:false
+        case .setup: !memory.empty
+        default:true
+        }
+    }
 
     func connect(account:GlideAccount, capture:PhoneCapture, earlier:String?=nil) async throws {
         let local:Offer
@@ -275,9 +329,16 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         guard w>0, h>w || (h>0 && capture.pose?.folds == true) else {throw GlideError("Keep your iPhone upright.")}
         cursor=PilotCursor(width:w,height:h)
         onStartup?("service-request")
-        let sdp=try await account.answer(local.sdp,width:w,height:h,folds:capture.pose?.folds == true,earlier:earlier)
+        let sdp:String
+        do {
+            sdp=try await account.answer(local.sdp,width:w,height:h,folds:capture.pose?.folds == true,earlier:earlier,memory:memory.offer())
+        } catch let fault as FlightFault {
+            if let what=fault.trouble {trouble=(what,now)}
+            throw fault
+        }
         try Task.checkCancellation()
         onStartup?("service-answer")
+        keep(local)
         try await pc.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:sdp))
         try await local.events.waitForOpen(local.channel)
         let params=local.screen.sender.parameters
@@ -289,6 +350,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         _=pc.setBweMinBitrateBps(300_000,currentBitrateBps:3_000_000,maxBitrateBps:10_000_000)
         let renderer=SkydiveRenderer(width:w,height:h)
         origin=now
+        pushedAt=now
         active=true
         try await onConnected?()
         // A change on screen wakes the sender at once. The encoder may drop or
@@ -298,10 +360,19 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         let (beats,beat)=AsyncStream.makeStream(of:Void.self,bufferingPolicy:.bufferingNewest(1))
         self.beat=beat
         capture.watch {beat.yield()}
-        pulse=Task {
+        pulse=Task { [weak self] in
+            var link=LinkWatch()
             while !Task.isCancelled {
                 try? await Task.sleep(for:.milliseconds(80))
                 beat.yield()
+                guard let self,self.active else {continue}
+                // Nothing else says that the network under the call is gone.
+                let state=pc.iceConnectionState
+                if link.lost(at:self.now,down:state == .disconnected,dead:state == .failed) {
+                    self.onTrouble?("network lost")
+                    self.onError?(.service("Connection lost. Check the last action before retrying."))
+                    return
+                }
             }
         }
         pump=Task { [weak self] in
@@ -310,6 +381,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
             var echo=0
             for await _ in beats {
                 guard let self,!Task.isCancelled,self.active else {break}
+                if let held=self.held,HeldPicture.due(at:self.now,last:self.pushedAt) {self.push(held,at:self.now,to:local)}
                 guard self.alive,!self.scrolling else {continue}
                 let t=self.now
                 let version=self.scene.view, captured=capture.lastFrameAt
@@ -325,8 +397,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                 guard !Task.isCancelled,self.alive,!self.scrolling else {continue}
                 guard version==self.scene.view,t>=self.fenceAt else {beat.yield();continue}
                 if let result, !result.duplicate {
-                    let frame=RTCVideoFrame(buffer:RTCCVPixelBuffer(pixelBuffer:result.buffer),rotation:._0,timeStampNs:Int64(t*1e9))
-                    local.source.capturer(local.capturer,didCapture:frame)
+                    self.push(RTCCVPixelBuffer(pixelBuffer:result.buffer),at:t,to:local)
                     self.wanted=false
                     let area=ScreenFit.area(of:CGSize(width:image.width,height:image.height),in:CGSize(width:w,height:h))
                     if area != self.cursor.area {self.cursor=self.cursor.showing(area)}
@@ -348,6 +419,12 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
             try await handle(item)
         }
         if active {throw parting() ?? FlightFault.service("Skydive disconnected. Start a new session.")}
+    }
+
+    private func push(_ picture:RTCCVPixelBuffer,at time:Double,to local:Offer) {
+        local.source.capturer(local.capturer,didCapture:RTCVideoFrame(buffer:picture,rotation:._0,timeStampNs:Int64(time*1e9)))
+        held=picture
+        pushedAt=now
     }
 
     /// A tap often changes nothing the capture notices. Send one current frame
