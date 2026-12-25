@@ -12,7 +12,7 @@ if [[ "${1:-}" == "--preview" ]]; then
     fi
     for state in "$@"; do
         case "$state" in
-            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|reply|interrupted|reconnect|fault-[1-7][0-9]|tap-fault|report) ;;
+            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|reply|interrupted|reconnect|fault-[1-7][0-9]|shared|offline|open-*|tap-fault|report) ;;
             *) echo "Unknown preview state: $state" >&2; exit 2 ;;
         esac
     done
@@ -66,6 +66,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: local.divelab.uitest.flight
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIUserInterfaceStyle: Light
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
   Checks:
     type: bundle.ui-testing
@@ -136,8 +137,10 @@ if [[ "$mode" == preview ]]; then
         case "$state" in
             guest) ;;
             connect) args+=(--test-paired) ;;
-            tap-fault) args=(--test-paired --test-tap-fault --test-open-tap) ;;
-            report) args=(--test-paired --test-signed-in --test-preview fault-31 --test-open-report) ;;
+            tap-fault) args=(--test-paired --test-tap-fault --test-open tap) ;;
+            report) args=(--test-paired --test-signed-in --test-open report) ;;
+            open-pairing) args=(--test-open pairing --test-pair-wait) ;;
+            open-*) args=(--test-paired --test-signed-in --test-open "${state#open-}") ;;
             *) args+=(--test-paired --test-signed-in) ;;
         esac
         xcrun simctl launch --terminate-running-process "$sim" local.divelab.uitest.flight "${args[@]}" >>launch.log

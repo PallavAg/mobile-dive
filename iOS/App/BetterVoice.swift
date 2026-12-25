@@ -68,8 +68,8 @@ import DiveVoice
             } catch { state = .failed }
         }
     }
-    var note: String {
-        if case .loading(let part) = state { return "Preparing… \(Int(part * 100))%" }
-        return "Hear the answers"
+    var percent: Int {
+        if case .loading(let part) = state { return Int(part * 100) }
+        return 0
     }
 }

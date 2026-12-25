@@ -15,7 +15,7 @@ The same button works on the Lock Screen and on the Action button, under Setting
 
 If setup isn’t finished, a notification says so. If Mobile Dive is already on screen, it starts the call as usual.
 
-**Replace another VPN** in Settings is on by default. A VPN that can’t carry the local connection is replaced once you have approved sharing, as in the app, and you reconnect it afterward. Turned off, the call ends with MD-32 instead.
+**Replace another VPN** in Settings → Connection is on by default. A VPN that can’t carry the local connection is replaced once you have approved sharing, as in the app, and you reconnect it afterward. Turned off, the call ends with MD-32 instead.
 
 ## How it works
 

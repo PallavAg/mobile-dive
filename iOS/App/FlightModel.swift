@@ -64,6 +64,8 @@ final class TestRun:@unchecked Sendable {
     @Published var repairSuggested=false
     @Published var busy=false
     @Published var pairing=false
+    /// iOS lists Mobile Dive now, and waits for the owner to choose it.
+    @Published private(set) var listed=false
     @Published var title=""
     @Published var info=""
     @Published var hit=false
@@ -89,18 +91,17 @@ final class TestRun:@unchecked Sendable {
     }
     func pair(){
         guard !busy, !pairing else {return}
-        hit=false;fault=nil;pairing=true;title="Preparing";info="Allow Local Network if asked."
+        hit=false;fault=nil;pairing=true;listed=false;title="One moment";info="If iOS asks about Local Network, tap Allow."
         let request=SelfPair()
         pending=request
         events=[];mark("pair-started")
         request.onPublished={ [weak self] in
-            self?.title="Choose Mobile Dive"
-            self?.info="Open Settings → Privacy & Security → Developer Mode. Choose Mobile Dive, approve the pairing and come back. If Developer Mode isn’t there yet, wait 10 seconds and reopen Settings."
+            self?.title="Approve in Settings";self?.info="";self?.listed=true
             self?.mark("advertised")
         }
         request.start { [weak self] result in
             guard let self else {return}
-            self.pending=nil;self.pairing=false
+            self.pending=nil;self.pairing=false;self.listed=false
             do {
                 try PairStore.save(result.get())
                 self.paired=true;self.repairSuggested=false;self.pairingRevision &+= 1; self.title="Paired";self.info=""
@@ -169,7 +170,7 @@ final class TestRun:@unchecked Sendable {
     }
     func test(){
         guard !busy,!pairing,paired,center() != nil else {
-            if !busy && !pairing {title="Show the target";info="Leave the blue target visible and try again."}
+            if !busy && !pairing {title="Show the target";info="Keep the round target in view and try again."}
             return
         }
         busy=true;hit=false;touched=false;armed=false;fault=nil;title="Preparing";info="Stay in Mobile Dive."

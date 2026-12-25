@@ -7,7 +7,7 @@ Every problem in Mobile Dive has a code such as **MD-31**. The app shows what ha
 1. Join Wi-Fi, keep the iPhone unlocked and stay in Mobile Dive.
 2. Disconnect other VPNs, or [let Mobile Dive share yours](#keep-your-own-vpn).
 3. Restart the iPhone and unlock it. This restarts the iOS service Mobile Dive connects to.
-4. Tap **Check connection**, then **Test one tap**. Both work without a ChatGPT account.
+4. In Settings → Connection, tap **Check connection**, then **Test one tap**. Both work without a ChatGPT account.
 
 ## No Developer Mode
 
@@ -238,7 +238,7 @@ iOS answered, then stopped before confirming the pairing.
 
 1. Keep the phone unlocked and tap Try again.
 2. If it fails twice, restart your iPhone.
-3. Still stuck? Open Settings here and choose Pair again.
+3. Still stuck? In Mobile Dive’s settings, open Connection and tap Pair again.
 
 ### MD-36
 
@@ -248,7 +248,7 @@ iOS recognized this iPhone but didn’t finish opening its secure control connec
 
 1. Restart your iPhone, unlock it and try again.
 2. Disconnect other VPNs.
-3. If it continues, choose Pair again in Settings here.
+3. Still stuck? In Mobile Dive’s settings, open Connection and tap Pair again.
 
 Other on-device tools report the same stall on iOS 27.2 and 27.2.1. Mobile Dive opens a new route and tries twice more before showing this.
 

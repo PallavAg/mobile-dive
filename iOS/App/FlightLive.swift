@@ -22,6 +22,9 @@ import AVFAudio
     @Published private(set) var fault:FlightFault?
     private(set) var report=""
     @Published private(set) var status=""
+    /// What the owner has to do elsewhere, and how far that is.
+    @Published private(set) var todo=[String]()
+    @Published private(set) var todoNow=0
     @Published private(set) var level:Float=0
     @Published private(set) var lastAnswer:String?
     /// A step Skydive won't take without its owner.
@@ -252,7 +255,7 @@ import AVFAudio
         if test {readyForLogin=false}
         supportStep = prepare ? .checking : .idle
         path.mark(prepare ? "prepare" : (test ? "check":"start"))
-        phase = .waking;status="Starting the local connection…";fault=nil;lastAnswer=nil
+        phase = .waking;status="Starting the local connection…";todo=[];fault=nil;lastAnswer=nil
         retiredReads.removeAll();recoveryCount=0
         pending=false;taps=0;events=0;switches=0;frames=0;rejected=0;latencies=[];activeSeconds=0
         ask=nil;stranger=nil;stuck=false;spoken=0;rejoins=0;lastApp=nil;outside=0
@@ -346,9 +349,9 @@ import AVFAudio
         try await verifyFront(id,control:connector.driver,path:path)
         if restoreData {
             path.mark("waiting-on")
-            status="Controls connected. Now turn Airplane Mode off, or Cellular Data back on, and return here."
+            status="";todoNow=2
             try await waitPath(id,path:path,online:true)
-            restoreData=false
+            restoreData=false;todo=[]
             status="Verifying the connection…"
             try await waitActive(id,limit:6)
             guard connector.route.connected else {path.mark("route-down");throw FlightFault.vpnLost}
@@ -362,9 +365,11 @@ import AVFAudio
     private func leaveCellular(_ id:UUID,path:FlightPath) async throws {
         path.mark("waiting-off")
         restoreData=true
-        status="iOS can’t open controls on cellular alone. Turn on Airplane Mode in Control Center, then close Control Center. You’ll turn it off again in a moment."
+        status=""
+        todo=["Open Control Center and turn on **Airplane Mode**.","Close Control Center and wait here.","Turn Airplane Mode **off** again."];todoNow=0
         try await waitPath(id,path:path,online:false)
         restoreData=path.kind != .wifi
+        if restoreData {todoNow=1} else {todo=[]}
         status="Checking iPhone controls…"
         path.mark("retry-after-change")
     }
@@ -591,7 +596,8 @@ import AVFAudio
         }
         screen.onReady={ [weak self,weak service,weak screen] in
             guard let self,self.ticket==id,let service,let screen else {return}
-            self.phase = .connecting;self.status=fromControl ? "Connecting…" : "Tap outside the sharing panel to continue."
+            self.phase = .connecting;self.status=fromControl ? "Connecting…" : ""
+            if !fromControl {self.todo=SharePanel.steps;self.todoNow=2}
             self.endPickerTime()
             if screen.systemSpeech {self.link?.mark("system-speech")}
             self.voice.begin(systemSpeech:screen.systemSpeech)
@@ -608,7 +614,7 @@ import AVFAudio
                         try await self.verifyFront(id,control:control,path:path)
                         await self.followFold(id,driver:control)
                         guard self.app.applicationState == .active else {throw CancellationError()}
-                        self.status="Keep Mobile Dive open."
+                        self.todo=[];self.status="Keep Mobile Dive open."
                     }
                     try self.check(id)
                     self.link?.mark("pre-service")
@@ -964,7 +970,7 @@ import AVFAudio
         let oldDriver=driver,route=tunnel,screen=capture
         let next=follow,test=checking,install=preparing
         follow=nil
-        status=next==nil ? "":"Trying again…"
+        status=next==nil ? "":"Trying again…";todo=[]
         ask=nil;desk.withdraw()
         oldDriver?.stop()
         retiredReads.merge(oldDriver?.readFailures ?? [:],uniquingKeysWith:+)

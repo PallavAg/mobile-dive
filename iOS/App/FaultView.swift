@@ -5,29 +5,7 @@ import UIKit
 struct FaultSteps: View {
     let fault: FlightFault
     var body: some View {
-        if !fault.steps.isEmpty {
-            VStack(alignment: .leading, spacing: 13) {
-                ForEach(Array(fault.steps.enumerated()), id: \.offset) { index, step in
-                    HStack(alignment: .firstTextBaseline, spacing: 11) {
-                        Text("\(index + 1)")
-                            .font(.footnote.weight(.bold).monospacedDigit())
-                            .foregroundStyle(FlightPalette.action)
-                            .frame(minWidth: 12, alignment: .trailing)
-                            .accessibilityHidden(true)
-                        Text(step).font(.subheadline).foregroundStyle(FlightPalette.ink)
-                            .lineSpacing(2).multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Step \(index + 1). \(step)")
-                }
-            }
-            .padding(.horizontal, 18).padding(.vertical, 17)
-            .flightCard()
-            .frame(maxWidth: 380)
-            .accessibilityIdentifier("flight.fault.steps")
-        }
+        if !fault.steps.isEmpty { FlightSteps(steps: fault.steps).accessibilityIdentifier("flight.fault.steps") }
     }
 }
 
@@ -40,8 +18,7 @@ struct FaultDetailsButton: View {
         Button { showing = true } label: {
             HStack(spacing: 6) {
                 Text("Details")
-                Text(fault.label).font(.footnote.weight(.semibold).monospaced())
-                    .foregroundStyle(FlightPalette.detail)
+                Text(fault.label).foregroundStyle(FlightPalette.detail)
             }
         }
         .buttonStyle(FlightTextButton())
@@ -58,47 +35,40 @@ struct FaultSheet: View {
     @State private var copied = false
     var body: some View {
         FlightPage(title: "\(fault.label)", id: "flight.fault.done", close: { dismiss() }) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(fault.title).font(.title2.weight(.bold)).tracking(-0.6).accessibilityAddTraits(.isHeader)
-                Text(fault.message).font(.body).foregroundStyle(FlightPalette.detail).lineSpacing(2)
-            }
-            .padding(.horizontal, 6)
+            FlightTitle(title: fault.title, words: fault.message)
             FlightSection {
                 Link(destination: fault.link) {
-                    FlightRow(title: "How to fix \(fault.label)", note: "Open the troubleshooting guide", icon: "book.fill", hue: .sky) {
-                        RowArrow(leaves: true)
-                    }
+                    FlightRow(title: "Read the guide", icon: "book") { RowArrow(value: "\(fault.label)", leaves: true) }
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("flight.fault.guide")
             }
             FlightSection(title: "Report",
-                footer: "Setup steps, simple counts, sound levels, screen sizes, iPhone model and iOS version only. No names, addresses, account details or screen contents. Nothing is sent unless you share it.") {
+                footer: "Setup steps, counts, sound levels, screen sizes, iPhone model and iOS version. Never names, accounts or what was on screen. Nothing is sent unless you share it.") {
                 ScrollView(.horizontal) {
-                    Text(verbatim: report).font(.caption.monospaced()).lineSpacing(3).textSelection(.enabled).padding(16)
+                    Text(verbatim: report).font(.caption.monospaced()).lineSpacing(4).textSelection(.enabled).padding(18)
                         .accessibilityIdentifier("flight.fault.report")
                 }
-                .scrollIndicators(.visible)
+                .scrollIndicators(.hidden)
             }
         } bottom: {
             // Always in view, also on a short screen.
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Button {
                     UIPasteboard.general.string = report
                     copied = true
                 } label: {
-                    let symbol = copied ? "checkmark" : "doc.on.doc"
                     ViewThatFits(in: .horizontal) {
-                        Label(copied ? "Copied" : "Copy report", systemImage: symbol)
-                        Label(copied ? "Copied" : "Copy", systemImage: symbol)
+                        Text(copied ? "Copied" : "Copy report")
+                        Text(copied ? "Copied" : "Copy")
                     }
                     .lineLimit(1)
                 }
                 .buttonStyle(FlightButton())
                 .accessibilityLabel(copied ? "Copied" : "Copy report").accessibilityIdentifier("flight.fault.copy")
-                ShareLink(item: report) { Label("Share", systemImage: "square.and.arrow.up").lineLimit(1) }
+                ShareLink(item: report) { Text("Share").lineLimit(1) }
                     .buttonStyle(FlightButton(.quiet)).accessibilityIdentifier("flight.fault.share")
             }
-            .padding(.horizontal, 18).padding(.vertical, 10)
+            .frame(maxWidth: 480).padding(.horizontal, 20).padding(.vertical, 10)
         }
         .presentationDetents([.large])
     }
