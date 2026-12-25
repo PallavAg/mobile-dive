@@ -209,4 +209,4 @@ One more cut came while the request was still being spoken. The rest of it was l
 
 With no new picture for 54 seconds, Skydive closed the call with `server_closed`. With the last picture repeated every 15 seconds, the call was still open after 68. A damaged copy of the notes was turned down with `invalid_session`, which the app answers by dialling without them.
 
-Offline tests cover the replies, updates in parts, the packed pages, the repeat of the last picture and the five-second network limit. Not verified on a phone: a real move between Wi-Fi and mobile data, and a call that drops by itself during shared use.
+Offline tests cover the replies, updates in parts, the packed pages, the repeat of the last picture and the five-second network limit. The distribution export passed its content and signature checks. Not verified on a phone: a real move between Wi-Fi and mobile data, and a call that drops by itself during shared use.
