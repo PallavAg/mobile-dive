@@ -9,7 +9,7 @@ swiftfile="$work/Start.swift"
 cat >"$swiftfile" <<'SWIFT'
 import Foundation
 import CoreGraphics
-enum Scenario:CaseIterable { case staleFront, signedOut, unpaired, micDenied, locked, routeFails, departed, refused, unknownContext, wrongApp, good, changing, stillBlocked, delayed, stale, rejectedPair, failureAfterVerify, goodCheck, routeLost, cancelBeforeRetry, lostAfterRestore, missing, staleImage, ambiguousImage, approved, preinstalled, unknownAfter, changedLater, ticketDenied, cancelledDownload, authMissing, installFailure, noSecondWrite, wrongAppAfter, wifiRequired, assetsFailed, cancelAfterTicket, otherInstall, inventoryFail, devOff, lostReply, refusedWrite, lateService, invisibleImage, developerOff, silentPort, movedPort, stalledOnce, cellularCheck, readerStalled }
+enum Scenario:CaseIterable { case staleFront, deaf, signedOut, unpaired, micDenied, locked, routeFails, departed, refused, unknownContext, wrongApp, good, changing, stillBlocked, delayed, stale, rejectedPair, failureAfterVerify, goodCheck, routeLost, cancelBeforeRetry, lostAfterRestore, missing, staleImage, ambiguousImage, approved, preinstalled, unknownAfter, changedLater, ticketDenied, cancelledDownload, authMissing, installFailure, noSecondWrite, wrongAppAfter, wifiRequired, assetsFailed, cancelAfterTicket, otherInstall, inventoryFail, devOff, lostReply, refusedWrite, lateService, invisibleImage, developerOff, silentPort, movedPort, stalledOnce, cellularCheck, readerStalled }
 @MainActor var scenario=Scenario.good
 @MainActor var trace:[String]=[]
 enum State { case active, inactive, foregroundActive, idle, waking, denied, ok }
@@ -26,6 +26,7 @@ struct Screen {var bounds:CGRect = .zero}
     static let shared=AVAudioApplication()
     var recordPermission:State {scenario == .micDenied ? .denied : .ok}
 }
+enum RouterEars { @MainActor static var trouble:String? {scenario == .deaf ? "Not yet." : nil} }
 @MainActor struct PairStore {
     static var present:Bool {scenario != .unpaired}
     static func read()throws->Data {trace.append("pairing");return Data()}
@@ -166,7 +167,7 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
     }
 }
 @MainActor final class Startup {
-    var app=MockApp(), phase:State = .idle, signedIn = scenario != .signedOut, brain=Brain.skydive, signingIn=false, pending=false
+    var app=MockApp(), phase:State = .idle, signedIn = scenario != .signedOut, brain=scenario == .deaf ? Brain.mix : .skydive, signingIn=false, pending=false
     var checking=false,checked=false,restoreData=false,link:FlightPath?,connector:FlightConnector?
     enum Follow {case retry, prepare, start}
     var todo=[String](),todoNow=0,follow:Follow?,tries=0,prepared=false,resume=false,stranger:Int32?,stuck=false,rejoins=0,spoken=0,lastApp:String?,outside:Int32=0,ask:Int?
@@ -184,6 +185,7 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
     func present(_ id:UUID){trace.append("present");watchdog?.cancel()}
     func askFirst(_ id:UUID,path:FlightPath){preconditionFailure("only Control Center asks first")}
     func finish(_ problem:FlightFault?,code:String){fault=problem;audit(code);watchdog?.cancel()}
+    func readyEars(){}
     func stop(){finish(nil,code:"stop")}
 SWIFT
 sed -n '/^    func start(){/,/^    private func present(_ id:UUID/p' iOS/App/FlightLive.swift | sed '$d' >> "$swiftfile"
@@ -228,7 +230,7 @@ cat >> "$swiftfile" <<'SWIFT'
             // Setup tries again by itself for what often passes, never for
             // what needs the owner, and not after it was cancelled.
             let again:Set<Scenario>=[.refused,.stillBlocked,.failureAfterVerify,.routeFails,.routeLost,.unknownContext,.lostAfterRestore]
-            let never:Set<Scenario>=[.rejectedPair,.wifiRequired,.ticketDenied,.departed,.cancelBeforeRetry,.cancelledDownload,.developerOff,.stale,.good,.goodCheck,.locked,.signedOut,.unpaired,.micDenied]
+            let never:Set<Scenario>=[.rejectedPair,.wifiRequired,.ticketDenied,.departed,.cancelBeforeRetry,.cancelledDownload,.developerOff,.stale,.good,.goodCheck,.locked,.deaf,.signedOut,.unpaired,.micDenied]
             if again.contains(s) {precondition(c.follow == .retry && c.tries==1,"\(s) \(String(describing:c.follow))")}
             if never.contains(s) {precondition(c.follow == nil && c.tries==0,"\(s) \(String(describing:c.follow))")}
             if let url=FlightAssets.downloaded {
@@ -292,6 +294,7 @@ cat >> "$swiftfile" <<'SWIFT'
                 switch s {
                 case .missing,.changedLater:precondition(c.supportStep == .checking && c.follow == .prepare && c.prepared && c.resume == (s == .changedLater) && !trace.contains("download") && trace.last=="setup-needed")
                 case .devOff,.inventoryFail,.ambiguousImage,.staleImage:precondition(c.supportStep == .idle && !trace.contains("download") && trace.last=="setup-stopped")
+                case .deaf: precondition(trace.isEmpty && c.fault == .speech(""),"says so before anything starts")
                 case .locked,.signedOut,.unpaired,.micDenied: precondition(trace.isEmpty)
                 case .refused:
                     precondition(trace == ["opening","pairing","route","open","open","search","connection-failed"])

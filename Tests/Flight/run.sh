@@ -12,7 +12,7 @@ if [[ "${1:-}" == "--preview" ]]; then
     fi
     for state in "$@"; do
         case "$state" in
-            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|reply|interrupted|reconnect|fault-[1-7][0-9]|shared|offline|open-*|tap-fault|report) ;;
+            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|waiting|reply|interrupted|reconnect|fault-[1-7][0-9]|shared|offline|open-*|tap-fault|report) ;;
             *) echo "Unknown preview state: $state" >&2; exit 2 ;;
         esac
     done
@@ -30,11 +30,12 @@ echo "Flight UI logs and screenshots in $d"
 # account client, WebRTC, developer services or the native input library.
 mkdir "$d/App" "$d/Checks"
 cp Tests/Flight/Check.swift "$d/Checks/"
-cp iOS/App/{App,Brain,RouterSetup,RouterModels,YourAIPage,AdvancedPage,RouterPage,TapReceipt,LiveView,Page,SettingsPage,HelpPage,BetterVoice,StartAction,FlightGuide,FlightOpening,FlightFault,FaultView,FlightSupport,FlightStyle,OwnerAsk,ScreenPose,StartGate}.swift Tests/Flight/LiveDouble.swift "$d/App/"
+cp iOS/App/{App,Brain,RouterSetup,RouterModels,YourAIPage,AdvancedPage,RouterPage,Intro,LivingLogo,GuideText,GuidePage,TapReceipt,LiveView,Page,SettingsPage,HelpPage,BetterVoice,StartAction,FlightGuide,FlightOpening,FlightFault,FaultView,FlightSupport,FlightStyle,OwnerAsk,ScreenPose,StartGate}.swift Tests/Flight/LiveDouble.swift "$d/App/"
 cp iOS/App/{CallControl.swift,TypingLayout.swift,KeyboardLayouts.json,Voice*.swift,*.metal} "$d/App/"
 sed -n '/^enum SoloPhase /p' iOS/App/Consent.swift > "$d/App/Phase.swift"
 grep -q 'enum SoloPhase' "$d/App/Phase.swift"
 cp -R iOS/App/Assets.xcassets "$d/App/"
+cp Docs/Troubleshooting.md "$d/App/Guide.txt"
 python3 - "$d" <<'PY'
 import sys,pathlib
 p=pathlib.Path(sys.argv[1])
@@ -108,8 +109,10 @@ sys.exit("FLIGHT_SIM_ID must identify a booted iOS 27 iPhone simulator")' "$sim"
 else
     sim=$(xcrun simctl create 'Flight isolated touch check' "${FLIGHT_SIM_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}" com.apple.CoreSimulator.SimRuntime.iOS-27-2)
     cleanupFlightSim(){
-        xcrun simctl shutdown "$sim" >/dev/null 2>&1 || true
-        xcrun simctl delete "$sim" || true
+        for one in "$sim" ${second:-}; do
+            xcrun simctl shutdown "$one" >/dev/null 2>&1 || true
+            xcrun simctl delete "$one" || true
+        done
     }
     trap cleanupFlightSim EXIT
     xcrun simctl boot "$sim"
@@ -152,20 +155,46 @@ if [[ "$mode" == preview ]]; then
     exit 0
 fi
 result_code=0
-xcodebuild -scheme FlightTests -project FlightTests.xcodeproj -configuration Debug -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$d/Derived" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test >test.log 2>&1 || {
-    result_code=1
-    grep -E 'error:|TEST FAILED|Failing tests|failed:|^Test Case' test.log |tail -9|cut -c1-188 || true
-    xcrun simctl io "$sim" screenshot "$d/fail.png" >/dev/null 2>&1 || true
+# Built once, then split over two simulators.
+xcodebuild -scheme FlightTests -project FlightTests.xcodeproj -configuration Debug -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$d/Derived" CODE_SIGNING_ALLOWED=NO build-for-testing >build.log 2>&1 || {
+    grep -E 'error:|FAILED' build.log | tail -12 | cut -c1-210 || true
+    exit 1
 }
-result=$(ls -td "$d"/Derived/Logs/Test/*.xcresult | head -1)
-xcrun xcresulttool export attachments --path "$result" --output-path "$d/att" >"$d/export.log"
+second=$(xcrun simctl clone "$sim" 'Flight isolated touch check 2' 2>/dev/null) || {
+    xcrun simctl shutdown "$sim"
+    second=$(xcrun simctl clone "$sim" 'Flight isolated touch check 2')
+    xcrun simctl boot "$sim"
+    xcrun simctl bootstatus "$sim" >>boot.log
+}
+xcrun simctl boot "$second"
+xcrun simctl bootstatus "$second" >>boot.log
+for one in "$sim" "$second"; do
+    xcrun simctl status_bar "$one" override --time '9:41' --dataNetwork wifi --wifiBars 3 \
+        --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 >>status.log 2>&1 || true
+done
+names=($(sed -n 's/^    func \(test[A-Za-z]*\)().*/\1/p' Checks/Check.swift))
+half() {
+    local index only=()
+    for index in "${!names[@]}"; do if (( index % 2 == $2 )); then only+=("-only-testing:Checks/UI/${names[$index]}"); fi; done
+    xcodebuild -scheme FlightTests -project FlightTests.xcodeproj -configuration Debug -destination "platform=iOS Simulator,id=$1" -derivedDataPath "$d/Derived" \
+        -resultBundlePath "$d/result$2.xcresult" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO "${only[@]}" test-without-building >"test$2.log" 2>&1
+}
+half "$second" 1 & other=$!
+half "$sim" 0 || result_code=1
+wait "$other" || result_code=1
+cat test0.log test1.log >test.log
+if [[ "$result_code" != 0 ]]; then
+    grep -E 'error:|TEST FAILED|Failing tests|failed:|^Test Case' test.log |tail -14|cut -c1-188 || true
+fi
+# Every test in the file has to have run.
+for name in "${names[@]}"; do grep -q "UI $name\]' \(passed\|failed\)" test.log || { echo "Did not run: $name" >&2; result_code=1; }; done
+for part in 0 1; do xcrun xcresulttool export attachments --path "$d/result$part.xcresult" --output-path "$d/att$part" >>"$d/export.log"; done
 python3 - <<'PY'
 from pathlib import Path
 import json,shutil,re
-p=Path('att')
 out=Path('screenshots')
 out.mkdir()
-for test in json.loads((p/'manifest.json').read_text()):
+for p,test in [(p,test) for p in (Path('att0'),Path('att1')) for test in json.loads((p/'manifest.json').read_text())]:
     for item in test['attachments']:
         name=item.get('suggestedHumanReadableName','')
         match=re.search('flight-([a-z-]+)',name)
@@ -174,7 +203,7 @@ for test in json.loads((p/'manifest.json').read_text()):
 print('Screenshots', sorted(f.name for f in out.glob('*.png')))
 PY
 if [[ "$result_code" != 0 ]]; then exit "$result_code"; fi
-for state in guest help connect openrouter asking question settings tap target fault report reconnect ready sharing; do
+for state in guest help claude skydive openrouter connected models models-routed refused denied waiting guide guide-topic privacy pair done asking question settings tap target fault report reconnect ready sharing; do
     test -s "screenshots/$state.png" || { echo "Missing screenshot: $state" >&2; exit 1; }
 done
 grep -E '^Test Case .* passed|TEST SUCCEEDED|Executed [[:digit:]]+ test|Invalid frame dimension' test.log >results.txt

@@ -106,7 +106,7 @@ struct SessionVault {
         try await exchange(grant,verifier:session.verifier,redirect:BrowserLogin.redirect)
     }
 
-    /// The owner's own OpenRouter account, for calls with Claude.
+    /// The owner's own OpenRouter account. Only when they choose it.
     func routerLogin() async throws {
         guard !busy else { return }
         busy = true
@@ -116,7 +116,11 @@ struct SessionVault {
             self?.browserURL = RouterLogin.address(callback:session.callback,verifier:session.verifier)
         }
         browserURL = nil
-        try RouterVault.write(try await RouterLogin.key(code:code,verifier:session.verifier))
+        guard let key = try await RouterLogin.key(code:code,verifier:session.verifier) else {
+            throw GlideError.account("OpenRouter didn’t finish the sign-in. Try again.")
+        }
+        try Task.checkCancellation()
+        try RouterVault.write(key, for:.openRouter)
     }
 
     private func exchange(_ auth:String, verifier:String, redirect:String) async throws {

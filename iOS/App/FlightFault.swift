@@ -217,16 +217,20 @@ extension FlightFault {
         Self(code: 70, title: "Session ended", message: message)
     }
     static let microphone = Self(code: 71, title: "Microphone is off",
-        message: "Skydive can’t hear you without it.",
+        message: "Mobile Dive can’t hear you without it.",
         steps: ["Tap **Open Settings** and turn on **Microphone**."], fix: .appSettings)
-    static let noMedia = Self(code: 72, title: "Skydive isn’t getting your screen",
-        message: "Your screen or microphone stopped reaching OpenAI.",
+    static let noMedia = Self(code: 72, title: "Your screen isn’t arriving",
+        message: "Your screen or microphone stopped reaching Mobile Dive.",
         steps: ["Start again, turn on **Microphone** and choose **Share Entire Screen**.",
                 "Check your internet connection. Need your VPN? Open the guide under **Details**."])
     static func service(_ message: String, by name: String = "Skydive") -> Self {
         Self(code: 73, title: "Couldn’t reach \(name)", message: message,
              steps: ["Check your internet connection and try again.",
                      "Need your VPN? A call replaces it. The guide under **Details** shows how to share one."])
+    }
+    static func speech(_ message: String) -> Self {
+        Self(code: 77, title: "Your iPhone can’t hear you yet", message: message,
+             steps: ["Stay on Wi-Fi with Mobile Dive open for a minute, then start again.", "If it repeats, restart your iPhone."])
     }
     static func account(_ message: String, at name: String = "ChatGPT") -> Self {
         Self(code: 74, title: "\(name) needs attention", message: message, fix: .signIn)
@@ -267,16 +271,13 @@ extension FlightFault {
         return Self.refused(trouble).traced("HTTP \(status) \(trouble.note)")
     }
 
-    static let guide = URL(string: "https://github.com/PallavAg/mobile-dive/blob/main/Docs/Troubleshooting.md")!
-    var link: URL { URL(string: Self.guide.absoluteString + "#" + label.lowercased()) ?? Self.guide }
-
     /// Every fixed entry, for tests and for checking the guide.
     static let all: [Self] = [.localNetwork, .pairWiFi, .pairTimeout, .pairDeclined, .pairLocked, .pairSaved, .pairSetup,
         .vpnPermission, .vpnStart, .vpnLost, .vpnStop,
         .cellular, .notFound, .occupied, .pairingRejected, .identity, .verification, .tunnel, .services, .locked, .internalProblem,
         .developerMode, .supportWiFi, .download, .storage, .integrity, .request, .apple, .denied, .install, .settling, .existing, .inventory, .paused,
         .foreground, .panelOpen, .networkChange, .home, .setupTimeout, .restoreCellular,
-        .session("Ended."), .microphone, .noMedia, .service("Unavailable."), .account("Expired."),
+        .session("Ended."), .microphone, .noMedia, .service("Unavailable."), .account("Expired."), .speech("Unavailable."),
         .refused(ServiceTrouble([:])), .refused(ServiceTrouble([:], status: 403))]
 }
 

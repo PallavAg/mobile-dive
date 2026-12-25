@@ -475,15 +475,15 @@ The message says what ended the call. Start again when you’re ready.
 
 **Microphone is off**
 
-Skydive can’t hear you without the microphone.
+Mobile Dive can’t hear you without the microphone.
 
 1. Tap Open Settings and turn on Microphone.
 
 ### MD-72
 
-**Skydive isn’t getting your screen**
+**Your screen isn’t arriving**
 
-The screen or microphone stopped reaching OpenAI.
+The screen or microphone stopped reaching Mobile Dive.
 
 1. Start again, turn on Microphone and choose Share Entire Screen.
 2. Check your internet connection. If you normally use a VPN, open the guide from Details to keep it connected.
@@ -494,7 +494,7 @@ To use a VPN during a call, see [Keep your own VPN](#keep-your-own-vpn).
 
 **Couldn’t reach Skydive**
 
-Mobile Dive couldn’t start or keep a session with OpenAI. The app shows the reason.
+Mobile Dive couldn’t start or keep a session with the AI you chose. The title names it: Claude, OpenRouter or Skydive. The app shows the reason.
 
 1. Check your internet connection and try again.
 2. If you normally use a VPN, Mobile Dive Local replaced it for this call. Open the guide from Details to share one VPN instead.
@@ -505,9 +505,9 @@ The integration is unofficial, so OpenAI can change it at any time. A declined a
 
 **ChatGPT needs attention**
 
-Your sign-in expired or wasn’t approved. The app shows the reason.
+Your sign-in expired or wasn’t approved, or Claude or OpenRouter didn’t accept the saved key. The title names the account. The app shows the reason.
 
-Connect ChatGPT again. Pairing and setup stay as they are.
+Tap Connect and sign in again, or paste a working key. Pairing and setup stay as they are.
 
 ### MD-75
 
@@ -531,3 +531,12 @@ OpenAI turned down the ChatGPT account you connected (HTTP 401 or 403). This is 
 3. If you have more than one account or workspace, sign out in Mobile Dive and connect the right one.
 
 Plans and regions change. [OpenAI’s Skydive page](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) has the current list. Up to build 20 this appeared as MD-73.
+
+### MD-77
+
+**Your iPhone can’t hear you yet**
+
+With Claude or OpenRouter, Apple’s speech recognition runs on this iPhone. It needs a file that iOS downloads once for your language.
+
+1. Stay on Wi-Fi with Mobile Dive open for a minute, then start again.
+2. If it repeats, restart your iPhone.

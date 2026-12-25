@@ -18,12 +18,12 @@ struct Topic: Identifiable {
     var note = ""
 
     static let talk = [
-        Topic(question: "How do I answer a question?", title: "Answering Skydive", id: "answer", words: "Any of these works, from any app:",
-            ways: [("mic", "Say it", "Skydive is still listening."), ("bell", "Tap its notification", "Reply or allow a step right there."),
+        Topic(question: "How do I answer a question?", title: "Answering Mobile Dive", id: "answer", words: "Any of these works, from any app:",
+            ways: [("mic", "Say it", "Mobile Dive is still listening."), ("bell", "Tap its notification", "Reply or allow a step right there."),
                    ("keyboard", "Type in Mobile Dive", "The call goes on while you’re here.")]),
-        Topic(question: "What does OpenAI see?", title: "What OpenAI gets", id: "privacy",
-            words: "Your whole screen and your voice, only during a call. That includes notifications and every app you open.",
-            note: "Keep private things off screen, or stop the call first."),
+        Topic(question: "What does Claude see?", title: "What Claude gets", id: "privacy",
+            words: "Pictures of your whole screen and your words as text, only during a call. That includes notifications and every app you open. This iPhone turns your voice into text by itself.",
+            note: "Keep private things off screen, or stop the call first. With OpenRouter, it and the model’s maker get the same. With Skydive, OpenAI gets your screen and your voice."),
     ]
     static let setup = [
         Topic(question: "Where is Developer Mode?", title: "Approve Mobile Dive", id: "approve", words: "In Mobile Dive, tap Pair this iPhone. Then:", steps: Pairing.steps),
@@ -33,11 +33,11 @@ struct Topic: Identifiable {
         Topic(question: "Does it work on cellular?", title: "Starting on cellular", id: "cellular",
             words: "Yes, once a call has started. iOS only opens its controls on Wi-Fi or offline, so when Mobile Dive asks:",
             steps: ["Turn on **Airplane Mode**.", "Wait for Mobile Dive to connect.", "Turn it **off** again."]),
-        Topic(question: "Which ChatGPT plan do I need?", title: "Plans", id: "plan",
-            words: "Pro and Business Premium include Skydive. Plus has a limited trial. In the EEA, the UK and Switzerland, only Business Premium does.",
-            note: "No plan? Connect OpenRouter instead and pay as you go."),
+        Topic(question: "What do I need for Claude?", title: "Claude API key", id: "plan",
+            words: "An API key from the Claude Console. You pay for what you use. Claude Max includes API credits, which you link on claude.ai under Settings, Billing.",
+            note: "Your Claude login doesn’t work here, only an API key. OpenRouter uses its own credit, and Skydive needs ChatGPT Pro or Business Premium."),
         Topic(question: "What gets downloaded?", title: "Downloads", id: "download",
-            words: "Up to two things, once each: Apple’s control files (20.5 MB) if your iPhone needs them, and the voice for spoken replies (28 MB) if you turn that on."),
+            words: "Up to three things, once each: Apple’s control files (20.5 MB) if your iPhone needs them, Apple’s speech recognition for your language, and the voice for spoken replies (28 MB) if you turn that on."),
     ]
 }
 
@@ -115,8 +115,8 @@ struct HelpPage: View {
     var body: some View {
         FlightPage(title: "How it works", large: true, close: close) {
             FlightSteps(steps: [
-                "**Start.** Tap Start Skydive, turn on Microphone and choose Share Entire Screen.",
-                "**Talk.** Say what you need. Skydive taps and types while you watch.",
+                "**Start.** Tap Start talking, turn on Microphone and choose Share Entire Screen.",
+                "**Talk.** Say what you need. Claude taps and types while you watch.",
                 "**Stop.** Tap the sharing indicator at the top of the screen, or come back here.",
             ])
             FlightSection(title: "Try saying", inset: 18) {
@@ -125,7 +125,7 @@ struct HelpPage: View {
             topics("During a call", Topic.talk)
             topics("Setup", Topic.setup)
             FlightSection(footer: "Every problem shows a code, such as MD-31. Look it up here.", inset: 18) {
-                Link(destination: FlightFault.guide) { FlightRow(title: "Fix a problem") { RowArrow(leaves: true) } }.buttonStyle(RowButton())
+                NavigationLink { GuideList() } label: { FlightRow(title: "Fix a problem") { RowArrow() } }.buttonStyle(RowButton()).accessibilityIdentifier("help.guide")
             }
         }
     }

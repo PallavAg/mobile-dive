@@ -8,8 +8,6 @@ struct FlightGuide: View {
     @ObservedObject var device: FlightModel
     let finish: () -> Void
     let test: () -> Void
-    /// Opens the page about OpenRouter, the other account that works.
-    let router: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.scenePhase) private var scene
@@ -22,8 +20,7 @@ struct FlightGuide: View {
     private var report: String { device.fault != nil ? device.report : model.report }
     private var offer: Bool { model.supportStep == .offer && !busy && fault == nil }
     private var verified: Bool { !repair && model.readyForLogin && !busy && fault == nil }
-    private var complete: Bool { verified && model.signedIn }
-    private var step: Int { !device.paired || device.pairing || repair ? 1 : (verified || model.signingIn ? 3 : 2) }
+    private var complete: Bool { verified }
     private var fresh: Bool { !device.paired && !busy && fault == nil }
 
     /// One screen: what is going on, and what to do about it.
@@ -50,23 +47,17 @@ struct FlightGuide: View {
             return Page(title: "Checking your iPhone", words: "If iOS asks to add a VPN, tap Allow and enter your passcode.", note: model.status)
         }
         if fresh {
-            return Page(title: device.title.isEmpty ? "Your iPhone,\nby voice" : device.title,
-                words: device.info.isEmpty ? "Say what you need. Skydive opens apps, taps and types for you." : device.info,
-                steps: ["**Pair.** Approve Mobile Dive in Settings.", "**Check.** Make sure it can tap and type.", "**Connect.** Sign in with ChatGPT."], now: 0,
-                note: "You need Wi-Fi. The pairing stays on this iPhone.")
+            return Page(title: device.title.isEmpty ? "Pair this iPhone" : device.title,
+                words: device.info.isEmpty ? "Pairing lets Mobile Dive tap and type here. It stays on this iPhone." : device.info,
+                steps: ["**Pair.** Approve Mobile Dive in Settings.", "**Check.** Make sure it can tap and type."], now: 0,
+                note: "You need Wi-Fi.")
         }
         if offer {
-            return Page(title: "One small download", words: "Apple’s control files let Skydive tap, type and switch apps. iOS needs them once.",
+            return Page(title: "One small download", words: "Apple’s control files let Mobile Dive tap, type and switch apps. iOS needs them once.",
                 note: "20.5 MB from GitHub or jsDelivr. Apple gets device details to approve them.")
         }
         if complete { return Page(title: "You’re all set", words: "Start a call, share your screen and say what you need.", note: "iOS asks for your screen and microphone every time.") }
-        if verified {
-            return model.brain.routed
-                ? Page(title: "Connect OpenRouter", words: "Your iPhone is ready. Connect the account that runs your own models.")
-                : Page(title: "Connect ChatGPT", words: "Your iPhone is ready. Skydive comes with ChatGPT Pro and Business Premium. Plus has a limited trial.",
-                    note: "Independent app. Sign-in may say Codex.")
-        }
-        return Page(title: "Check your iPhone", words: "Make sure Skydive can tap and type here.",
+        return Page(title: "Check your iPhone", words: "Make sure Mobile Dive can tap and type here.",
             steps: ["Tap **Check connection**.", "If iOS asks to add a VPN, tap **Allow** and enter your passcode.", "Keep Mobile Dive open until it’s done."],
             note: "The local VPN may disconnect yours. Setup may download 20.5 MB and send device details to Apple.")
     }
@@ -74,7 +65,7 @@ struct FlightGuide: View {
     var body: some View {
         let page = page
         VStack(spacing: 0) {
-            SetupBar(step: step, finished: complete).padding(.horizontal, 24).padding(.top, 14)
+            SetupBar(step: 3, finished: complete).padding(.horizontal, 24).padding(.top, 14)
             Group {
                 if fresh || complete {
                     // The first and the last page. Without the room they scroll.
@@ -143,6 +134,7 @@ struct FlightGuide: View {
                     .accessibilityIdentifier(fault == nil ? "flight.steps" : "flight.fault.steps")
             }
             if device.pairing && device.listed { Pairing.Help() }
+            if complete { ChosenAI(brain: model.brain) }
             if type.isAccessibilitySize { footer(page.note) }
         }
         .frame(maxWidth: 520).frame(maxWidth: .infinity)
@@ -183,8 +175,6 @@ struct FlightGuide: View {
             Button("Test one tap", action: test).accessibilityIdentifier("flight.guide.tap")
         } else if offer {
             Button("About this download") { showingDetails = true }.accessibilityIdentifier("flight.details")
-        } else if verified || fault?.fix == .signIn {
-            otherAccount
         }
     }
     @ViewBuilder private func choices(_ fault: FlightFault) -> some View {
@@ -217,7 +207,6 @@ struct FlightGuide: View {
             switch fault.fix {
             case .pair: button("Pair again", "repair", action: device.pair)
             case .appSettings: button("Open Settings", "settings.open", action: AppSettings.open)
-            case .signIn: account
             case .prepare where model.supportStep == .offer:
                 button("Try again", "prepare", action: model.prepareControls)
             default:
@@ -232,22 +221,8 @@ struct FlightGuide: View {
             button("Download and install", "prepare", action: model.prepareControls)
         } else if !verified {
             button("Check connection", "verify", action: check)
-        } else if !model.signedIn {
-            account
         } else {
             button("Done", "finish", action: finish)
-        }
-    }
-    /// Either account is enough.
-    @ViewBuilder private var account: some View {
-        if model.brain.routed { button("Connect OpenRouter", "connect", action: router) }
-        else { button("Connect ChatGPT", "connect") { model.signIn() } }
-    }
-    @ViewBuilder private var otherAccount: some View {
-        if model.brain.routed {
-            Button("Use ChatGPT instead") { model.signIn(.skydive) }.accessibilityIdentifier("flight.connect.other")
-        } else {
-            Button("Use OpenRouter instead", action: router).accessibilityIdentifier("flight.connect.other")
         }
     }
     private func check() {
@@ -285,7 +260,23 @@ enum Pairing {
 }
 
 /// How much of setup is left, at a glance.
-private struct SetupBar: View {
+/// What will answer, on the last page of setup.
+private struct ChosenAI: View {
+    let brain: Brain
+    var body: some View {
+        HStack(spacing: 14) {
+            AIIcon(brain: brain, size: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(brain.service.map { RouterSetup.saved($0).hands.name } ?? brain.title).font(.headline)
+                Text("Change it any time in Settings").font(.footnote).foregroundStyle(FlightPalette.detail)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14).flightCard().accessibilityElement(children: .combine)
+    }
+}
+
+struct SetupBar: View {
     let step: Int
     let finished: Bool
     var body: some View {

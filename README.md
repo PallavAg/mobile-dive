@@ -11,20 +11,27 @@
 
 <img src="Docs/Images/setup.webp" alt="Setup in five pages: start, approve in Settings, prepare, connect ChatGPT, done">
 
-1. Start on trusted Wi-Fi with an unlocked iPhone on iOS 27 or later. Tap **Pair this iPhone**, allow Local Network and approve Mobile Dive in Settings → Privacy & Security → Developer Mode. Restart if prompted. [No Developer Mode?](Docs/Troubleshooting.md#no-developer-mode)
-2. Tap **Check connection**. Approve the temporary VPN. If iOS needs Apple’s control files, Mobile Dive downloads 20.5 MB, sends Apple device details to approve them and installs them by itself. Setup tries again on its own when something is only briefly in the way. Use **Test one tap** before signing in.
-3. **Connect ChatGPT** using an account with Skydive access. This is an independent, experimental integration. The sign-in may appear as Codex. Only continue if you recognize and accept the request.
-4. Tap **Start Skydive**, enable the microphone, choose **Share Entire Screen** and dismiss the panel. At Home, say “Open Calculator and multiply 47 by 29.” Then try “Now add ten.” Look for 1,363 and then 1,373.
-5. Answer Skydive’s questions by voice, by replying to its notification or in Mobile Dive. Asking for something covers sending, posting or deleting what you named. It should still ask before paying, and only you can allow that.
-6. Stop with the sharing indicator or return to Mobile Dive and tap **Stop Skydive**. Opening Mobile Dive doesn’t end the call.
+1. **Choose your AI.** Tap Claude, Skydive or OpenRouter and connect it.
+   - **Claude:** create an API key in the [Claude Console](https://platform.claude.com/settings/keys), copy it and paste it in Mobile Dive. A Claude login doesn’t work here, only an API key.
+   - **Skydive:** sign in with ChatGPT.
+   - **OpenRouter:** sign in on its page, or paste a key that starts with `sk-or-`.
+
+   Then pick a model. Keys and sign-ins stay in this iPhone’s Keychain.
+2. Start on trusted Wi-Fi with an unlocked iPhone on iOS 27 or later. Tap **Pair this iPhone**, allow Local Network and approve Mobile Dive in Settings → Privacy & Security → Developer Mode. Restart if prompted. [No Developer Mode?](Docs/Troubleshooting.md#no-developer-mode)
+3. Tap **Check connection**. Approve the temporary VPN. If iOS needs Apple’s control files, Mobile Dive downloads 20.5 MB, sends Apple device details to approve them and installs them by itself. Setup tries again on its own when something is only briefly in the way. Use **Test one tap** before your first call.
+4. Tap **Start talking**, enable the microphone, choose **Share Entire Screen** and dismiss the panel. At Home, say “Open Calculator and multiply 47 by 29.” Then try “Now add ten.” Look for 1,363 and then 1,373.
+5. Answer its questions by voice, by replying to its notification or in Mobile Dive. Asking for something covers sending, posting or deleting what you named. It should still ask before paying, and only you can allow that.
+6. Stop with the sharing indicator or return to Mobile Dive and stop the call. Opening Mobile Dive doesn’t end the call.
 
 To start without leaving your app, open Control Center, tap **+ → Add a Control** and choose **Mobile Dive**. For the Action button, choose it under **Settings → Action Button → Controls**. Press again to end the call ([how it works](Docs/ControlCenter.md)).
 
 <img src="Docs/Images/calls.webp" alt="A call in five pages: ready, share your screen, listening, a question, a permission">
 
-**OpenAI receives the shared display, including notifications, and your voice.** Calls use your Skydive allowance. Stay present, supervise actions and stop before opening anything sensitive. [Privacy](https://mobile-dive.web.app/privacy) · [Security](SECURITY.md)
+**Claude receives pictures of the shared display, including notifications, and your words as text.** Your voice is turned into text on the iPhone. Anthropic bills each request to your API account. Claude Max includes monthly API credits, separate from Max limits. Link them on claude.ai under Settings → Billing. Stay present, supervise actions and stop before opening anything sensitive. [Security](SECURITY.md)
 
-**Without a ChatGPT plan** (experimental), tap **Use OpenRouter instead** and pick your own models under Settings → Your AI. ElevenLabs then hears you, and the maker of your model sees the screen while it works. You pay OpenRouter for what you use.
+**With OpenRouter,** it and the maker of the model you pick receive the same pictures and words, billed to your OpenRouter credit. Mobile Dive asks it to use only providers that don’t collect data.
+
+**With Skydive,** OpenAI receives your screen and voice. Switch any time under Settings → Your AI.
 
 ### When something goes wrong
 
@@ -38,7 +45,7 @@ Allow optional notifications to see answers and problems while using another app
 
 ## How it works
 
-ScreenCaptureKit captures the screen and microphone. WebRTC connects directly to OpenAI. A temporary local VPN lets the app reach the same phone’s paired developer services. Mobile Dive follows which app is in front while it works and drops actions meant for a previous one. It does not classify page content or filter actions by label. There’s no desktop relay or separate automation app.
+ScreenCaptureKit captures the screen and microphone. With Claude, the app sends each picture and request to `api.anthropic.com`. With OpenRouter chosen, they go to `openrouter.ai` instead. With Skydive, WebRTC connects directly to OpenAI. A temporary local VPN lets the app reach the same phone’s paired developer services. Mobile Dive follows which app is in front while it works and drops actions meant for a previous one. It does not classify page content or filter actions by label. There’s no desktop relay or separate automation app.
 
 - **Setup** requires Developer Mode. If it’s missing, waiting to pair in Mobile Dive may make it appear, and pairing with Xcode once is the known way. Recovery worked on a previously prepared phone. First use on a never-paired phone is unverified.
 - **Cellular** needs Airplane Mode for a moment when a session starts, because iOS opens controls only on Wi-Fi or offline. The session keeps working after cellular returns.

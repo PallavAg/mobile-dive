@@ -3,7 +3,7 @@ import SwiftUI
 import UserNotifications
 
 /// What to do once the page has closed. Setup needs the screen to itself.
-enum SettingsStep { case signIn, router, pair, test, check, guide, forget }
+enum SettingsStep { case connect(Brain), signIn(Brain), pair, test, check, guide, forget }
 
 /// How answers sound. Kept on this phone.
 enum SpeechChoice {
@@ -16,8 +16,8 @@ enum SpeechChoice {
 struct SettingsPage: View {
     let paired: Bool
     let signedIn: Bool
-    let canSignIn: Bool
     let brain: Brain
+    let links: Set<Brain>
     let use: (Brain) -> Void
     let go: (SettingsStep) -> Void
     let signOut: () -> Void
@@ -39,7 +39,7 @@ struct SettingsPage: View {
             if !paired || !signedIn || muted || silent {
                 FlightSection(title: "To do") {
                     if !paired { Fix(title: "Pair this iPhone", icon: "iphone", id: "settings.pair") { go(.pair) } }
-                    if !signedIn { Fix(title: "Connect \(brain.account)", icon: "person", id: "account") { go(canSignIn ? .signIn : paired ? .guide : .pair) } }
+                    if !signedIn { Fix(title: "Connect \(brain.account)", icon: "person", id: "account") { go(.connect(brain)) } }
                     if muted { Fix(title: "Turn on the microphone", icon: "mic", leaves: true, id: "settings.mic", action: AppSettings.open) }
                     if silent {
                         Fix(title: "Turn on notifications", note: "So \(brain.name) can ask you things", icon: "bell", leaves: true, id: "notifications",
@@ -48,8 +48,8 @@ struct SettingsPage: View {
                 }
             }
             FlightSection {
-                NavigationLink { YourAIPage(brain: brain, use: use) } label: {
-                    FlightRow(title: "Your AI", icon: "sparkles") { RowArrow(value: brain.routed ? "Your own mix" : "Skydive") }
+                NavigationLink { YourAIPage(brain: brain, links: links, use: use, connect: { go(.connect($0)) }) } label: {
+                    FlightRow(title: "Your AI", icon: "sparkles") { RowArrow(value: "\(brain.title)") }
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
                 KeyboardChoice()
@@ -66,10 +66,12 @@ struct SettingsPage: View {
             FlightSection(title: "Help") {
                 NavigationLink { ConnectionPage(paired: paired, go: go) } label: { FlightRow(title: "Connection", icon: "antenna.radiowaves.left.and.right") { RowArrow(value: paired ? "Paired" : nil) } }
                     .buttonStyle(RowButton()).accessibilityIdentifier("settings.connection")
-                Outside(title: "Fix a problem", icon: "wrench.and.screwdriver", link: FlightFault.guide)
+                NavigationLink { GuideList() } label: { FlightRow(title: "Fix a problem", icon: "wrench.and.screwdriver") { RowArrow() } }
+                    .buttonStyle(RowButton()).accessibilityIdentifier("settings.guide")
             }
             FlightSection(title: "About") {
-                Outside(title: "Privacy", icon: "hand.raised", link: URL(string: "https://mobile-dive.web.app/privacy")!)
+                NavigationLink { PrivacyPage() } label: { FlightRow(title: "Privacy", icon: "hand.raised") { RowArrow() } }
+                    .buttonStyle(RowButton()).accessibilityIdentifier("settings.privacy")
                 Outside(title: "GitHub", icon: "chevron.left.forwardslash.chevron.right", link: URL(string: "https://github.com/PallavAg/mobile-dive")!)
                 Outside(title: "@pallavmac on X", icon: "at", link: Maker.x)
                 Outside(title: "Buy me a coffee", icon: "cup.and.saucer", link: Maker.coffee)
@@ -78,7 +80,7 @@ struct SettingsPage: View {
                 FlightSection {
                     Button { leaving = true } label: { FlightRow(title: "Sign out of \(brain.account)", icon: "rectangle.portrait.and.arrow.right") }
                         .buttonStyle(RowButton()).accessibilityIdentifier("flight.logout")
-                        .confirmationDialog("Sign out of Mobile Dive?", isPresented: $leaving, titleVisibility: .visible) {
+                        .confirmationDialog("Sign out of \(brain.account)?", isPresented: $leaving, titleVisibility: .visible) {
                             Button("Sign out", role: .destructive, action: signOut)
                         }
                 }
@@ -134,7 +136,7 @@ struct ConnectionPage: View {
                         .confirmationDialog("Remove the pairing and local VPN?", isPresented: $removing, titleVisibility: .visible) {
                             Button("Remove pairing", role: .destructive) { go(.forget) }
                         } message: {
-                            Text("Skydive can’t control this iPhone until you pair again.")
+                            Text("Mobile Dive can’t control this iPhone until you pair again.")
                         }
                 }
             }

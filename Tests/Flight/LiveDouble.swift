@@ -39,9 +39,9 @@ struct SelfCheckView: View {
         switch kind {
         case "report": FaultSheet(fault: .notFound, report: FlightPath.sample(.notFound))
         case "help": HelpPage {}
-        case "router": RouterPage(connect: {}, paste: { _ in nil }, close: {})
+        case "router": RouterPage(brain: .mix, paste: { _ in nil }, signIn: {}, close: {})
         case "settings", "settings-new":
-            SettingsPage(paired: kind == "settings", signedIn: kind == "settings", canSignIn: false, brain: .skydive, use: { _ in }, go: { _ in }, signOut: {}, close: {})
+            SettingsPage(paired: kind == "settings", signedIn: kind == "settings", brain: .mix, links: kind == "settings" ? [.mix] : [], use: { _ in }, go: { _ in }, signOut: {}, close: {})
         default:
             NavigationStack(path: .constant([kind])) { Color.clear.navigationDestination(for: String.self) { _ in inner } }
                 .foregroundStyle(FlightPalette.ink).tint(FlightPalette.ink)
@@ -51,8 +51,9 @@ struct SelfCheckView: View {
         switch kind {
         case "connection": ConnectionPage(paired: true) { _ in }
         case "keyboard": KeyboardPage(selected: .constant(TypingLayout.defaultID))
-        case "ai": YourAIPage(brain: .skydive) { _ in }
-        case "mix": YourAIPage(brain: .mix) { _ in }
+        case "ai": YourAIPage(brain: .skydive, links: [.mix, .skydive], use: { _ in }, connect: { _ in })
+        case "mix": YourAIPage(brain: .mix, links: [.mix, .skydive], use: { _ in }, connect: { _ in })
+        case "routed": YourAIPage(brain: .router, links: [.router], use: { _ in }, connect: { _ in })
         case "action", "control", "siri": StartWayPage(way: StartWay(rawValue: kind)!)
         default: TopicPage(topic: (Topic.talk + Topic.setup).first { $0.id == kind }!)
         }
@@ -67,7 +68,10 @@ enum SelfCheck {
 }
 
 /// No key and no network here.
-enum RouterVault { static func read() -> String? { nil } }
+enum RouterCatalog {
+    static func models() async throws -> [RouterModel] { RouterModel.tested(.openRouter) + [.named("acme/seer")] }
+    static func find(_ id: String, in list: [RouterModel]) -> RouterModel? { list.first { $0.id == id } }
+}
 enum RouterProbe {
     enum Outcome { case hit(seconds: Double), turned(pixels: Bool), missed, failed(String) }
     static func run(_ setup: RouterSetup) async -> Outcome { .hit(seconds: 1.2) }
@@ -84,10 +88,16 @@ enum RouterProbe {
     let account = OfflineAccount()
     let controls = CallControlSync(save: { _ in true }, reload: {}, requestIdleRead: { false }, idleWasRead: { true }, retry: {})
     @Published var phase: SoloPhase = .idle
-    @Published var brain = Brain.skydive
+    @Published var brain = Brain.mix
+    @Published var links: Set<Brain> = ProcessInfo.processInfo.arguments.contains("--test-signed-in") ? [.mix, .skydive] : []
+    var signedIn: Bool { links.contains(brain) }
     func use(_ next: Brain) { brain = next }
-    func connect(key: String) async -> String? { "OpenRouter didn’t accept that key." }
-    @Published var signedIn = ProcessInfo.processInfo.arguments.contains("--test-signed-in")
+    func connect(key: String, to next: Brain) async -> String? {
+        guard ProcessInfo.processInfo.arguments.contains("--test-key-works") else { return "\(next.title) didn’t accept that key." }
+        brain = next
+        links.insert(next)
+        return nil
+    }
     @Published var signingIn = false
     @Published var fault: FlightFault? = ProcessInfo.processInfo.arguments.contains("--test-error") ? .vpnLost : nil
     var report: String { FlightPath.sample(fault) }
@@ -98,6 +108,7 @@ enum RouterProbe {
     var activeSeconds = 0
     var lastAnswer: String?
     @Published var ask: OwnerAsk?
+    @Published var hold: String?
     func allow(_ yes: Bool) { ask = nil; lastAnswer = yes ? "You said yes." : "You said no." }
     func reply(_ words: String) -> Bool { lastAnswer = "You wrote: " + words; objectWillChange.send(); return true }
     @Published var needsPairing=false
@@ -118,7 +129,7 @@ enum RouterProbe {
         if args.contains("--test-not-found") { UserDefaults.standard.set(true, forKey: "flight.completedSetup") }
         guard let idx = args.firstIndex(of: "--test-preview"), args.indices.contains(idx + 1) else { return }
         let state = args[idx + 1]
-        let completed = ["ready", "warming", "sharing", "shared", "listening", "question", "asking", "reply", "interrupted"].contains(state)
+        let completed = ["ready", "warming", "sharing", "shared", "listening", "question", "asking", "waiting", "reply", "interrupted"].contains(state)
         // Any entry of the catalogue, such as fault-31.
         if state.hasPrefix("fault-") {
             UserDefaults.standard.set(false, forKey:"flight.completedSetup")
@@ -141,8 +152,9 @@ enum RouterProbe {
         case "offline":
             phase = .waking; checking = true
             todo = ["Open Control Center and turn on **Airplane Mode**.", "Close Control Center and wait here.", "Turn Airplane Mode **off** again."]
-        case "listening", "question", "asking":
+        case "listening", "question", "asking", "waiting":
             if state == "question" { lastAnswer = "The 7:30 and 8:15 tables are both free. Which one should I book?" }
+            if state == "waiting" { hold = "No answer from the internet. Still trying." }
             if state == "asking" { ask = OwnerAsk(["title": "Send “Running ten minutes late” to Sam in Messages"]) }
             phase = .live
             activeSeconds = 24
@@ -207,14 +219,19 @@ enum RouterProbe {
         phase = .sharing
     }
     func stop() { phase = .idle;checking=false;supportStep = .idle }
-    func signIn(_ next: Brain? = nil) {
-        precondition(!signedIn && !signingIn && phase == .idle)
-        if let next { use(next) }
+    var loginFailed: Brain?
+    func signIn(_ next: Brain) {
+        precondition(!signingIn && phase == .idle)
+        precondition(!links.contains(next) && next != .mix)
+        loginFailed = next
         signingIn = true
         account.browserURL = URL(string: "about:blank")
     }
-    func cancelSignIn() { signingIn = false; account.browserURL = nil }
-    func signOut() { signedIn = false }
-    func dismissError() { fault = nil; checked = false }
+    func cancelSignIn() {
+        signingIn = false; account.browserURL = nil
+        if ProcessInfo.processInfo.arguments.contains("--test-login-denied"), let loginFailed { fault = .account("Sign-in wasn’t approved.", at: loginFailed.account) } else { loginFailed = nil }
+    }
+    func signOut(_ which: Brain) { links.remove(which) }
+    func dismissError() { fault = nil; loginFailed = nil; checked = false }
     func clear() { lastAnswer = nil; checked = false; dismissError() }
 }

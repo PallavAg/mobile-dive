@@ -51,3 +51,31 @@ struct CallLine {
         return false
     }
 }
+
+/// What the owner says while a question waits. Out loud, only a no counts: a
+/// yes needs a tap, so that nothing the phone plays can allow a step.
+enum SpokenAnswer {
+    /// `yes` is anything that could be meant as one. It only gets a reminder to tap.
+    case no, yes, other
+
+    static func read(_ text: String, to question: String) -> Self {
+        let words = split(text)
+        guard let first = words.first else { return .other }
+        // These end the request, and a correction changes it.
+        if ["stop", "cancel", "never", "nevermind", "forget"].contains(first) { return .other }
+        if words.contains(where: ["instead", "but", "actually", "wait", "except", "rather"].contains) { return .other }
+        if ["no", "nope", "nah", "don't"].contains(first), !(words.count > 1 && ["problem", "problems", "worries"].contains(words[1])) {
+            return words.count <= 4 ? .no : .other
+        }
+        if words.contains(where: ["yes", "yeah", "yep", "yup", "sure", "ok", "okay", "allow", "allowed", "approve", "approved", "confirm", "confirmed", "fine", "alright", "please", "proceed"].contains) { return .yes }
+        let line = " " + words.joined(separator: " ") + " "
+        if ["go ahead", "do it", "do that", "you can", "you may", "go for it", "sounds good", "that's right", "no problem", "no worries"].contains(where: { line.contains(" " + $0 + " ") }) { return .yes }
+        // Another language, or the step itself said again.
+        if words.count <= 2, text.count <= 16 { return .yes }
+        let asked = Set(split(question).filter { $0.count > 3 }), same = Set(words).intersection(asked)
+        return !asked.isEmpty && same.count * 2 >= min(asked.count, Set(words.filter { $0.count > 3 }).count) && !same.isEmpty ? .yes : .other
+    }
+    private static func split(_ text: String) -> [String] {
+        text.lowercased().replacingOccurrences(of: "’", with: "'").split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
+    }
+}
