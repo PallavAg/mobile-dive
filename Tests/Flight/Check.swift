@@ -21,6 +21,12 @@ import XCTest
         XCTAssertTrue(element.isHittable && element.isEnabled, name)
         return element
     }
+    /// A row on the page behind Settings → Connection.
+    func connection(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        button(app, "flight.settings").tap()
+        button(app, "settings.connection").tap()
+        return button(app, name)
+    }
     func visible(_ app: XCUIApplication, _ text: String, _ why: String = "") {
         XCTAssertTrue(app.staticTexts[text].firstMatch.waitForExistence(timeout: 8), why.isEmpty ? text : why)
     }
@@ -45,7 +51,7 @@ import XCTest
 
         let talk = open("--test-paired", "--test-signed-in", "--test-preview", "question")
         defer { talk.terminate() }
-        visible(talk, "I’m listening")
+        visible(talk, "flight.said")
         XCTAssertTrue(talk.staticTexts["flight.said"].label.hasSuffix("Which one should I book?"))
         let field = talk.descendants(matching: .any)["flight.reply"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 6))
@@ -67,7 +73,7 @@ import XCTest
         button(app,"flight.repair")
         capture(app,"reconnect")
         button(app,"flight.repair").tap()
-        visible(app,"Controls verified")
+        visible(app,"You’re all set")
         button(app,"flight.finish")
         XCTAssertFalse(app.buttons["flight.start"].exists)
     }
@@ -75,8 +81,7 @@ import XCTest
     func testFaultExplainsItself() {
         let app=open("--test-paired","--test-signed-in","--test-not-found")
         defer {app.terminate()}
-        button(app,"flight.settings").tap()
-        button(app,"flight.guide").tap()
+        connection(app,"flight.guide").tap()
         button(app,"flight.verify").tap()
         visible(app,"Controls aren’t running")
         XCTAssertTrue(app.descendants(matching:.any).matching(NSPredicate(format:"label BEGINSWITH %@","Step 1. Check that Developer Mode is on")).firstMatch.waitForExistence(timeout:6))
@@ -95,13 +100,13 @@ import XCTest
         capture(app,"report")
         button(app,"flight.fault.done").tap()
         button(app,"flight.verify").tap()
-        visible(app,"Controls verified")
+        visible(app,"You’re all set")
         XCTAssertFalse(app.buttons["flight.fault.details"].exists)
     }
     func testGuestPairingAndAccountEntry() {
         let app = open()
         defer { app.terminate() }
-        visible(app,"Your iPhone, by voice")
+        visible(app,"Your iPhone,\nby voice")
         XCTAssertFalse(app.buttons["flight.start"].exists)
         button(app,"flight.pair")
         capture(app,"guest")
@@ -110,9 +115,8 @@ import XCTest
         capture(app,"help")
         button(app,"flight.done").tap()
         button(app,"flight.pair").tap()
-        visible(app,"Controls verified")
         button(app,"flight.connect")
-        visible(app,"Connect ChatGPT to use Skydive.")
+        visible(app,"Connect ChatGPT")
         visible(app,"Independent app. Sign-in may say Codex.")
         XCTAssertFalse(app.buttons["test.closeLogin"].exists)
         capture(app,"connect")
@@ -181,16 +185,16 @@ import XCTest
         capture(app, "ai-advanced-lower")
         app.navigationBars["Advanced"].buttons.firstMatch.tap()
         visible(app, "1 changed")
-        button(app, "ai.done").tap()
-        visible(app, "Your own mix with Claude Opus 5.6")
+        app.navigationBars["Your AI"].buttons.firstMatch.tap()
+        XCTAssertTrue(button(app, "settings.brain").label.contains("Your own mix"))
         capture(app, "ai-settings")
     }
     func testForegroundTouch() {
         let app = open("--test-paired")
         defer { app.terminate() }
         button(app,"flight.settings").tap()
-        button(app,"flight.test")
         capture(app,"settings")
+        button(app,"settings.connection").tap()
         button(app,"flight.test").tap()
         button(app,"Test one tap")
         capture(app,"tap")
@@ -213,9 +217,8 @@ import XCTest
         let app = open("--test-paired","--test-signed-in")
         defer { app.terminate() }
         if app.buttons["flight.skip"].exists { button(app,"flight.skip").tap() }
-        button(app,"flight.settings").tap()
-        button(app,"flight.check").tap()
-        visible(app,"Controls verified")
+        connection(app,"flight.check").tap()
+        visible(app,"Connection works")
         button(app,"flight.start")
         XCTAssertFalse(app.buttons["flight.stop"].exists)
         XCTAssertFalse(app.staticTexts["Share your screen"].exists)

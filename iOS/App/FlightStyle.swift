@@ -1,66 +1,41 @@
 import SwiftUI
 
+/// Paper and ink. The cloud is the only thing with color of its own.
 enum FlightPalette {
-    static let ink = Color(red: 0.058, green: 0.085, blue: 0.215)
-    static let detail = Color(red: 0.278, green: 0.325, blue: 0.446)
-    static let action = Color(red: 0.185, green: 0.275, blue: 0.796)
-    static let sea = Color(red: 0.012, green: 0.413, blue: 0.395)
-    static let sheet = Color(red: 0.958, green: 0.966, blue: 0.997)
-}
+    /// The page, a warm off-white.
+    static let ground = shade(0xF8F7F4)
+    /// Groups and fields, like a sheet of paper on it.
+    static let surface = shade(0xFFFFFF)
+    /// The quieter buttons and small marks.
+    static let soft = shade(0xEDEBE6)
+    static let line = shade(0xE8E6E1)
+    static let ink = shade(0x151413)
+    static let detail = shade(0x6A6762)
+    static let good = shade(0x0E7A55)
+    static let stop = shade(0xD6301F)
 
-/// A quiet lower edge keeps the fixed call controls readable, even on a short screen.
-struct FlightSky: View {
-    /// Behind pages that are for reading.
-    var calm = false
-    var body: some View {
-        GeometryReader { geo in
-            let r = min(geo.size.width, geo.size.height * 0.68)
-            ZStack {
-                LinearGradient(
-                    colors: [Color("LaunchInk"), .white, FlightPalette.sheet],
-                    startPoint: .top, endPoint: .bottom)
-                Group {
-                    RadialGradient(
-                        colors: [Color(red: 0.70, green: 1, blue: 0.98), .clear],
-                        center: UnitPoint(x: 0, y: calm ? 0 : 0.28), startRadius: 0, endRadius: r * 0.82)
-                    RadialGradient(
-                        colors: [Color(red: 0.84, green: 0.82, blue: 1), .clear],
-                        center: UnitPoint(x: 1.09, y: calm ? 0.06 : 0.34), startRadius: 0, endRadius: r * 0.77)
-                    RadialGradient(
-                        colors: [Color(red: 1, green: 0.9, blue: 0.97), .clear],
-                        center: UnitPoint(x: 0.83, y: 0.52), startRadius: 0, endRadius: r * 0.56)
-                }
-                .opacity(calm ? 0.7 : 1)
-            }
-        }
-        .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+    private static func shade(_ hex: UInt32) -> Color {
+        Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
 }
 
 struct FlightButton: ButtonStyle {
-    enum Tone { case primary, quiet }
-    let tone: Tone
-    /// For the one button that starts a call.
-    let large: Bool
-    init(_ tone: Tone = .primary, large: Bool = false) {
-        self.tone = tone
-        self.large = large
-    }
+    enum Tone { case primary, quiet, stop }
+    var tone = Tone.primary
+    init(_ tone: Tone = .primary) { self.tone = tone }
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     func makeBody(configuration: Configuration) -> some View {
-        let quiet = tone == .quiet
         configuration.label
-            .font(large ? .title3.weight(.semibold) : .headline).multilineTextAlignment(.center)
+            .font(.headline).multilineTextAlignment(.center)
             .padding(.horizontal, 20).padding(.vertical, 14)
-            .frame(maxWidth: .infinity, minHeight: large ? 64 : 60)
-            .foregroundStyle(quiet ? FlightPalette.ink : .white)
-            .background(quiet ? Color.white.opacity(0.94) : FlightPalette.ink, in: Capsule())
-            .overlay(Capsule().stroke(FlightPalette.ink.opacity(quiet ? 0.12 : 0), lineWidth: 1))
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .foregroundStyle(tone == .quiet ? FlightPalette.ink : tone == .stop ? .white : FlightPalette.ground)
+            .background(tone == .quiet ? FlightPalette.soft : tone == .stop ? FlightPalette.stop : FlightPalette.ink, in: Capsule())
             .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed && !reduced ? 0.975 : 1)
-            .opacity(!enabled ? 0.5 : configuration.isPressed ? 0.82 : 1)
+            .scaleEffect(configuration.isPressed && !reduced ? 0.98 : 1)
+            .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.8 : 1)
             .animation(reduced ? nil : .smooth(duration: 0.17), value: configuration.isPressed)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
@@ -68,10 +43,23 @@ struct FlightButton: ButtonStyle {
 
 /// The smaller choice beside a main button.
 struct FlightTextButton: ButtonStyle {
+    var color = FlightPalette.ink
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.body.weight(.medium)).foregroundStyle(FlightPalette.action)
+        configuration.label.font(.subheadline.weight(.medium)).foregroundStyle(color)
             .padding(.horizontal, 6).frame(minHeight: 44).contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.55 : 1)
+            .opacity(configuration.isPressed ? 0.5 : 1)
+    }
+}
+
+/// A round control in the corner of a page or beside a main button.
+struct FlightIconButton: ButtonStyle {
+    var filled = false
+    var size: CGFloat = 44
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: size * 0.41, weight: .medium)).foregroundStyle(FlightPalette.ink)
+            .frame(width: size, height: size)
+            .background(filled ? FlightPalette.soft : .clear, in: Circle()).contentShape(Circle())
+            .opacity(configuration.isPressed ? 0.5 : 1)
     }
 }
 
@@ -100,11 +88,12 @@ struct FlightPointer: Shape {
     }
 }
 
-/// Six arcs with softened joins. Unlike a stroke around a moving path, the
-/// inset light follows the silhouette at every size.
+/// Six arcs with softened joins.
 private struct CloudShape: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
+        // The lobes reach past the ring they sit on, so stay inside the frame.
+        let rect = rect.insetBy(dx: rect.width * 0.035, dy: rect.height * 0.035)
         let turn = CGFloat.pi / 3
         func point(_ angle: CGFloat, _ r: CGFloat) -> CGPoint {
             CGPoint(
@@ -161,23 +150,13 @@ struct FlightCloud: View {
             GeometryReader { geo in
                 let side = min(geo.size.width, geo.size.height)
                 ZStack {
-                    glass(side, wave, power)
-                    if let symbol {
-                        Image(systemName: symbol).font(
-                            .system(size: side * 0.34, weight: .bold, design: .rounded)
-                        )
-                        .foregroundStyle(FlightPalette.ink)
-                    } else {
-                        FlightPointer().fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.01, green: 0.20, blue: 0.41),
-                                    Color(red: 0.0, green: 0.025, blue: 0.26),
-                                ],
-                                startPoint: .topLeading, endPoint: .bottom)
-                        )
-                        .frame(width: side * 0.414, height: side * 0.414)
-                        .shadow(color: Color.indigo.opacity(0.22), radius: side * 0.035, y: side * 0.033)
+                    CloudShape().fill(sky(wave, power).shadow(.inner(color: .white.opacity(0.55), radius: side * 0.045, y: side * 0.02)))
+                    Group {
+                        if let symbol {
+                            Image(systemName: symbol).font(.system(size: side * 0.36, weight: .semibold)).foregroundStyle(.white)
+                        } else {
+                            FlightPointer().fill(.white).frame(width: side * 0.38, height: side * 0.38)
+                        }
                     }
                 }
                 .frame(width: side, height: side)
@@ -190,39 +169,17 @@ struct FlightCloud: View {
         .accessibilityValue("\(Int(level * 100)) percent").accessibilityHidden(!live)
     }
 
-    private func glass(_ d: CGFloat, _ wave: Double, _ power: Double) -> some View {
-        let pearl = CloudShape()
-        let mint = Color(red: 0.12, green: 1, blue: 0.83)
-        let pink = Color(red: 1, green: 0.57, blue: 0.89)
-        let blue = Color(red: 0.22, green: 0.38, blue: 1)
-        let rim = LinearGradient(
-            colors: [.white, .white.opacity(0.21), .white.opacity(0.93), .white.opacity(0.50)],
-            startPoint: .topLeading, endPoint: .bottomTrailing)
-        return ZStack {
-            LinearGradient(colors: [mint, .cyan, blue, pink], startPoint: .top, endPoint: .bottomTrailing)
-            RadialGradient(
-                colors: [.cyan, .clear], center: UnitPoint(x: 0.74, y: 0.24),
-                startRadius: 0, endRadius: d * 0.47)
-            RadialGradient(
-                colors: [Color(red: 0.08, green: 0.99, blue: 1), .clear],
-                center: UnitPoint(x: 0.32 + wave * 0.13, y: 0.35 + power * 0.17),
-                startRadius: 0, endRadius: d * 0.52)
-            RadialGradient(
-                colors: [pink, .clear], center: UnitPoint(x: 0.63, y: 0.93 - 0.1 * power),
-                startRadius: 0, endRadius: d * 0.44)
-            RadialGradient(
-                colors: [.white.opacity(0.78), .white.opacity(0.25), .clear],
-                center: UnitPoint(x: 0.33 + wave * 0.04, y: 0.12), startRadius: 0, endRadius: d * 0.165)
-            RadialGradient(
-                colors: [.white.opacity(0.59), .clear], center: UnitPoint(x: 0.8, y: 0.77),
-                startRadius: 0, endRadius: d * 0.1)
-            pearl.stroke(.white.opacity(0.8), lineWidth: d * 0.113).blur(radius: d * 0.042)
-            pearl.stroke(blue.opacity(0.52), lineWidth: d * 0.038).blur(radius: d * 0.015)
-            pearl.stroke(rim, lineWidth: d * 0.025).padding(d * 0.022).blur(radius: d * 0.009)
-            pearl.stroke(.white.opacity(0.74), lineWidth: d * 0.011).padding(d * 0.021)
-        }
-        .clipShape(pearl)
-        .overlay(pearl.stroke(blue.opacity(0.38), lineWidth: d * 0.005))
-        .shadow(color: blue.opacity(0.20 + power * 0.25), radius: d * 0.13, y: d * 0.09)
+    /// One light, from the upper left. It drifts while something is going on.
+    private func sky(_ wave: Double, _ power: Double) -> MeshGradient {
+        let drift = Float(wave * 0.07 + power * 0.1)
+        func color(_ r: Double, _ g: Double, _ b: Double) -> Color { Color(red: r, green: g, blue: b) }
+        return MeshGradient(
+            width: 3, height: 3,
+            points: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [0.46 + drift, 0.44 - drift], [1, 0.52 + drift], [0, 1], [0.5 - drift, 1], [1, 1]],
+            colors: [
+                color(0.55, 0.96, 0.90), color(0.36, 0.89, 0.95), color(0.20, 0.71, 0.99),
+                color(0.33, 0.88, 0.93), color(0.16, 0.71, 0.98), color(0.07, 0.50, 0.97),
+                color(0.18, 0.72, 0.98), color(0.08, 0.52, 0.97), color(0.05, 0.37, 0.90),
+            ])
     }
 }

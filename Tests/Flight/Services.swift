@@ -6,6 +6,7 @@ import UIKit
 @MainActor final class SelfPair {
     var onPublished:(()->Void)?
     func start(completion:@escaping(Result<Data,Error>)->Void){
+        if ProcessInfo.processInfo.arguments.contains("--test-pair-wait") {onPublished?();return}
         if ProcessInfo.processInfo.arguments.contains("--test-pair-timeout") {completion(.failure(FlightFault.pairTimeout))}
         else {completion(.success(Data([1])))}
     }

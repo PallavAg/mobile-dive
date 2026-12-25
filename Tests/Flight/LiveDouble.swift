@@ -18,26 +18,51 @@ struct LoginSheet: View {
 @MainActor @Observable final class OfflineAccount {
     var browserURL: URL?
 }
-// The device self-check is not part of this target.
+// The device self-check is not part of this target. Its place shows stills of
+// pages that otherwise need taps to reach.
 struct SelfCheckView: View {
-    let kind: Int
+    let kind: String
     let model: FlightModel
     let live: FlightLive
     var body: some View {
-        if kind == 1 {
+        if kind == "tap" {
             NavigationStack {
                 FlightView(model: model).navigationTitle("Test one tap").navigationBarTitleDisplayMode(.inline)
-            }.task { try? await Task.sleep(for: .milliseconds(500)); model.test() }
+            }.task { try? await Task.sleep(for: .milliseconds(500)); if ProcessInfo.processInfo.arguments.contains("--test-tap-fault") { model.test() } }
+        } else if kind == "pairing" {
+            LiveView(model: live, setup: model).task { model.pair() }
         } else {
-            Color.white.sheet(isPresented: .constant(true)) { FaultSheet(fault: .notFound, report: FlightPath.sample(.notFound)) }
+            FlightPalette.ground.ignoresSafeArea().sheet(isPresented: .constant(true)) { sheet }
+        }
+    }
+    @ViewBuilder private var sheet: some View {
+        switch kind {
+        case "report": FaultSheet(fault: .notFound, report: FlightPath.sample(.notFound))
+        case "help": HelpPage {}
+        case "router": RouterPage(connect: {}, paste: { _ in nil }, close: {})
+        case "settings", "settings-new":
+            SettingsPage(paired: kind == "settings", signedIn: kind == "settings", canSignIn: false, brain: .skydive, use: { _ in }, go: { _ in }, signOut: {}, close: {})
+        default:
+            NavigationStack(path: .constant([kind])) { Color.clear.navigationDestination(for: String.self) { _ in inner } }
+                .foregroundStyle(FlightPalette.ink).tint(FlightPalette.ink)
+        }
+    }
+    @ViewBuilder private var inner: some View {
+        switch kind {
+        case "connection": ConnectionPage(paired: true) { _ in }
+        case "keyboard": KeyboardPage(selected: .constant(TypingLayout.defaultID))
+        case "ai": YourAIPage(brain: .skydive) { _ in }
+        case "mix": YourAIPage(brain: .mix) { _ in }
+        case "action", "control", "siri": StartWayPage(way: StartWay(rawValue: kind)!)
+        default: TopicPage(topic: (Topic.talk + Topic.setup).first { $0.id == kind }!)
         }
     }
 }
-/// Stills of screens that otherwise need taps to reach.
 enum SelfCheck {
-    static var requested: Int? {
+    static var requested: String? {
         let args = ProcessInfo.processInfo.arguments
-        return args.contains("--test-open-tap") ? 1 : args.contains("--test-open-report") ? 2 : nil
+        guard let index = args.firstIndex(of: "--test-open"), args.indices.contains(index + 1) else { return nil }
+        return args[index + 1]
     }
 }
 
@@ -67,6 +92,7 @@ enum RouterProbe {
     @Published var fault: FlightFault? = ProcessInfo.processInfo.arguments.contains("--test-error") ? .vpnLost : nil
     var report: String { FlightPath.sample(fault) }
     var status = ""
+    var todo = [String](), todoNow = 0
     var level: Float = 0
     var events = 0
     var activeSeconds = 0
@@ -86,17 +112,20 @@ enum RouterProbe {
     // target does not include this file or any launch-argument handlers.
     init() {
         let args = ProcessInfo.processInfo.arguments
-        // Setup left unfinished by an earlier test starts a check by itself.
+        // Each test starts from nothing, whatever ran before it.
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        // Unfinished setup starts a check by itself.
         if args.contains("--test-not-found") { UserDefaults.standard.set(true, forKey: "flight.completedSetup") }
         guard let idx = args.firstIndex(of: "--test-preview"), args.indices.contains(idx + 1) else { return }
         let state = args[idx + 1]
-        let completed = ["ready", "warming", "sharing", "listening", "question", "asking", "reply", "interrupted"].contains(state)
+        let completed = ["ready", "warming", "sharing", "shared", "listening", "question", "asking", "reply", "interrupted"].contains(state)
         // Any entry of the catalogue, such as fault-31.
         if state.hasPrefix("fault-") {
             UserDefaults.standard.set(false, forKey:"flight.completedSetup")
             fault = FlightFault.all.first { state == "fault-\($0.code)" }
             precondition(fault != nil, "Unknown fault")
             if fault?.fix == .prepare { supportStep = .offer }
+            frozen = true
             return
         }
         UserDefaults.standard.set(completed, forKey:"flight.completedSetup")
@@ -106,6 +135,12 @@ enum RouterProbe {
             phase = .waking
             status = "Starting the local connection…"
         case "sharing": phase = .sharing
+        case "shared":
+            phase = .connecting
+            todo = SharePanel.steps; todoNow = 2
+        case "offline":
+            phase = .waking; checking = true
+            todo = ["Open Control Center and turn on **Airplane Mode**.", "Close Control Center and wait here.", "Turn Airplane Mode **off** again."]
         case "listening", "question", "asking":
             if state == "question" { lastAnswer = "The 7:30 and 8:15 tables are both free. Which one should I book?" }
             if state == "asking" { ask = OwnerAsk(["title": "Send “Running ten minutes late” to Sam in Messages"]) }
@@ -121,7 +156,7 @@ enum RouterProbe {
         case "reconnect":
             needsPairing = true
             fault = .pairingRejected
-        case "prepare": supportStep = .offer
+        case "prepare": supportStep = .offer; frozen = true
         case "preparing", "signing", "installing", "verifying":
             phase = .waking
             checking = true
@@ -140,7 +175,10 @@ enum RouterProbe {
     }
 
     func pairingChanged(){if needsPairing {didRepair=true}; fault=nil; needsPairing=false;readyForLogin=false;checked=false;supportStep = .idle}
+    /// A still of one failure stays as it is.
+    private var frozen = false
     func checkConnection(){
+        if frozen {return}
         fault=nil
         if !didRepair && ProcessInfo.processInfo.arguments.contains("--test-repair") {
             needsPairing=true;fault = .pairingRejected
@@ -177,6 +215,6 @@ enum RouterProbe {
     }
     func cancelSignIn() { signingIn = false; account.browserURL = nil }
     func signOut() { signedIn = false }
-    func dismissError() { fault = nil }
+    func dismissError() { fault = nil; checked = false }
     func clear() { lastAnswer = nil; checked = false; dismissError() }
 }

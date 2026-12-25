@@ -15,9 +15,9 @@ struct AdvancedPage: View {
                 Option(title: "Tap positions", choice: $setup.tuning.pixels, choices: [(true, "Pixels"), (false, "Thousandths")])
                 Option(title: "Temperature", choice: $setup.tuning.temperature, choices: [0, 0.3, 0.7, 1].map { ($0, $0.formatted()) })
             }
-            FlightSection(title: "Timing") {
-                Switch(title: "Start before I finish", note: "Opens apps as you name them", icon: "bolt.fill", hue: .lilac, on: $setup.eager)
-                Switch(title: "Instant commands", note: "Such as “Open Maps”, in English", icon: "forward.fill", hue: .sky, on: $setup.instant)
+            FlightSection(title: "Timing", inset: 18) {
+                Switch(title: "Start before I finish", note: "Opens apps as you name them", on: $setup.eager)
+                Switch(title: "Instant commands", note: "Such as “Open Maps”, in English", on: $setup.instant)
             }
             FlightSection(title: "Extra instructions") {
                 Words(text: $setup.tuning.words.words, prompt: "Always use metric units.", id: "ai.words")
@@ -66,7 +66,7 @@ private struct OwnModel: View {
                     .onSubmit { if fresh { look() } }
                     .accessibilityLabel("Model name").accessibilityIdentifier("ai.model")
                 if fresh {
-                    Button("Use", action: look).font(.body.weight(.semibold)).foregroundStyle(FlightPalette.action)
+                    Button("Use", action: look).font(.body.weight(.semibold)).foregroundStyle(FlightPalette.ink)
                         .disabled(state == .looking).accessibilityIdentifier("ai.model.use")
                 }
             }
@@ -84,14 +84,14 @@ private struct OwnModel: View {
         .onChange(of: name) { if state != .looking { state = .none } }
     }
     private func action(_ title: LocalizedStringKey, _ run: @escaping () -> Void) -> some View {
-        Button(title, action: run).font(.body.weight(.semibold)).foregroundStyle(FlightPalette.action).frame(minHeight: 44)
+        Button(title, action: run).font(.body.weight(.semibold)).foregroundStyle(FlightPalette.ink).frame(minHeight: 44)
     }
     private var note: Text {
         switch state {
         case .looking: Text("Looking it up…").foregroundStyle(FlightPalette.detail)
         case .testing: Text("Asking for one tap…").foregroundStyle(FlightPalette.detail)
         case .unknown: Text("OpenRouter lists no such model that sees and uses tools.").foregroundStyle(FlightPalette.detail)
-        case .said(let words, let good): Text(words).foregroundStyle(good ? FlightPalette.sea : FlightPalette.ink)
+        case .said(let words, let good): Text(words).foregroundStyle(good ? FlightPalette.good : FlightPalette.ink)
         case .none: Text(fresh ? "Not in use yet" : "In use: \(setup.hands.name)").foregroundStyle(FlightPalette.detail)
         }
     }
@@ -137,12 +137,12 @@ private struct Option<Value: Hashable>: View {
     let choices: [(value: Value, name: String)]
     var body: some View {
         HStack {
-            Text(title).font(.body.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading).accessibilityHidden(true)
+            Text(title).frame(maxWidth: .infinity, alignment: .leading).accessibilityHidden(true)
             Picker(title, selection: $choice) {
                 Text("Automatic").tag(Value?.none)
                 ForEach(choices, id: \.value) { Text($0.name).tag(Value?.some($0.value)) }
             }
-            .labelsHidden().pickerStyle(.menu).tint(choice == nil ? FlightPalette.detail : FlightPalette.action)
+            .labelsHidden().pickerStyle(.menu).tint(choice == nil ? FlightPalette.detail : FlightPalette.ink)
         }
         .padding(.leading, 18).padding(.trailing, 8).frame(minHeight: 54)
     }

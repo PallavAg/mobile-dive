@@ -64,47 +64,26 @@ struct FlightView: View {
     }
     var body: some View {
         GeometryReader { space in
-            let diameter = max(92, min(166, space.size.height * (type.isAccessibilitySize ? 0.16 : 0.235)))
+            let diameter = max(92, min(150, space.size.height * (type.isAccessibilitySize ? 0.16 : 0.22)))
             let available = max(0, (space.size.height - diameter) / 2 - 8)
             VStack(spacing: 8) {
                 ScrollView {
-                    VStack(spacing: 12) {
-                        Text(
-                            model.title.isEmpty
-                                ? (model.paired ? "Ready for a tap" : "Pair this iPhone") : model.title
-                        )
-                        .font(.title.bold()).tracking(-0.75)
-                        .accessibilityAddTraits(.isHeader)
-                        Text(
-                            model.info.isEmpty
-                                ? (model.paired
-                                    ? "Keep your hands off the blue target. Mobile Dive will tap it for you."
-                                    : "Pair this iPhone to try one tap here.") : model.info
-                        )
-                        .font(.body).foregroundStyle(FlightPalette.detail).lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    }.frame(maxWidth: 350).frame(maxWidth: .infinity).padding(.vertical, 10)
+                    FlightTitle(
+                        title: model.title.isEmpty ? (model.paired ? "Hands off" : "Pair this iPhone") : model.title,
+                        words: model.info.isEmpty
+                            ? (model.paired ? "Mobile Dive taps the circle below by itself." : "Pair first, then try one tap here.") : model.info
+                    )
+                    .padding(.top, 14).frame(maxWidth: 480).frame(maxWidth: .infinity)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .defaultScrollAnchor(.center, for: .alignment)
                 .frame(height: available)
                 // All animation is below the target. Its bounds must be identical
                 // between issuing the tap and receiving the UIKit event.
                 ZStack {
-                    Circle().fill(.white.opacity(0.69))
-                        .overlay(Circle().stroke(.white, lineWidth: 1.5))
-                    Circle().fill(
-                        LinearGradient(
-                            colors: model.hit
-                                ? [Color(red: 0.0, green: 0.75, blue: 0.67), FlightPalette.sea]
-                                : [Color(red: 0.12, green: 0.67, blue: 1), FlightPalette.action],
-                            startPoint: .topLeading, endPoint: .bottomTrailing)
-                    )
-                    .shadow(color: FlightPalette.action.opacity(0.24), radius: 14, y: 7)
-                    .padding(model.armed ? 9 : 16)
+                    Circle().stroke(FlightPalette.line, lineWidth: 1.5)
+                    Circle().fill(model.hit ? FlightPalette.good : FlightPalette.ink).padding(model.armed ? 8 : 14)
                     Image(systemName: model.hit ? "checkmark" : "hand.tap")
-                        .font(.system(size: diameter * 0.31, weight: .medium))
-                        .foregroundStyle(.white)
+                        .font(.system(size: diameter * 0.28, weight: .medium)).foregroundStyle(FlightPalette.ground)
                 }
                 .animation(reduced ? nil : .smooth(duration: 0.24), value: model.hit)
                 .allowsHitTesting(false).accessibilityHidden(true).frame(width: diameter, height: diameter)
@@ -118,31 +97,29 @@ struct FlightView: View {
                                 FaultDetailsButton(fault: fault, report: model.report)
                             } else if model.busy || model.pairing {
                                 ProgressView()
-                                Button("Cancel", action: model.stop).buttonStyle(FlightButton(.quiet))
-                            } else {
-                                action
-                                Text(
-                                    model.paired
-                                        ? "Stay on trusted Wi-Fi. This test uses a local VPN and may disconnect another VPN."
-                                        : "Approve in iOS Settings. The pairing stays on this iPhone."
-                                )
-                                .font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(2)
-                                .fixedSize(horizontal: false, vertical: true)
                             }
-                        }.padding(.top, fault == nil ? 16 : 8).padding(.bottom, fault == nil ? 16 : 4)
-                            .frame(maxWidth: 370).frame(maxWidth: .infinity)
+                        }.padding(.top, 16).padding(.bottom, 8)
+                            .frame(maxWidth: 480).frame(maxWidth: .infinity)
                     }.scrollBounceBehavior(.basedOnSize)
                         .defaultScrollAnchor(.bottom, for: .alignment)
                         .id(fault?.code)
-                    if fault != nil { action.frame(maxWidth: 370).padding(.bottom, 16) }
+                    Group {
+                        if model.busy || model.pairing { Button("Cancel", action: model.stop).buttonStyle(FlightButton(.quiet)) }
+                        else { action }
+                    }
+                    .frame(maxWidth: 480)
+                    if fault == nil, !model.busy, !model.pairing {
+                        Text(model.paired ? "Uses a local VPN, which may disconnect yours." : "The pairing stays on this iPhone.")
+                            .font(.footnote).foregroundStyle(FlightPalette.detail).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                .frame(height: available)
+                .padding(.bottom, 14).frame(height: available)
             }
             .padding(.horizontal, 22)
             .frame(width: space.size.width, height: space.size.height)
         }
-        .multilineTextAlignment(.center).foregroundStyle(FlightPalette.ink)
-        .background { FlightSky() }.tint(FlightPalette.action)
+        .foregroundStyle(FlightPalette.ink)
+        .background { FlightPalette.ground.ignoresSafeArea() }.tint(FlightPalette.ink)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             model.leaving()
         }
