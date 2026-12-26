@@ -25,6 +25,7 @@ import AVFAudio
     /// What the owner has to do elsewhere, and how far that is.
     @Published private(set) var todo=[String]()
     @Published private(set) var todoNow=0
+    private(set) var airplane:AirplaneChange?
     @Published private(set) var level:Float=0
     @Published private(set) var lastAnswer:String?
     /// A step Skydive won't take without its owner.
@@ -257,7 +258,7 @@ import AVFAudio
         if test {readyForLogin=false}
         supportStep = prepare ? .checking : .idle
         path.mark(prepare ? "prepare" : (test ? "check":"start"))
-        phase = .waking;status="Starting the local connection…";todo=[];fault=nil;lastAnswer=nil
+        phase = .waking;status="Starting the local connection…";todo=[];airplane=nil;fault=nil;lastAnswer=nil
         retiredReads.removeAll();recoveryCount=0
         pending=false;taps=0;events=0;switches=0;frames=0;rejected=0;latencies=[];activeSeconds=0
         ask=nil;stranger=nil;stuck=false;spoken=0;rejoins=0;lastApp=nil;outside=0
@@ -290,6 +291,7 @@ import AVFAudio
                 // The owner's own VPN may be the only way to the download, and
                 // starting ours disconnects it. So download first.
                 let files=prepare ? try await download(id,path:path) : nil
+                if path.kind == .offline {try await comeOnline(id,path:path)}
                 launched=now
                 path.mark("route-start")
                 try await route.start(service:FlightPort.remembered() ?? FlightPort.usual)
@@ -352,7 +354,9 @@ import AVFAudio
         if restoreData {
             path.mark("waiting-on")
             status="";todoNow=2
+            airplane = .off
             try await waitPath(id,path:path,online:true)
+            airplane=nil
             restoreData=false;todo=[]
             status="Verifying the connection…"
             try await waitActive(id,limit:6)
@@ -360,6 +364,14 @@ import AVFAudio
             try await verifyFront(id,control:connector.driver,path:path)
             path.mark("restored")
         }
+    }
+    private func comeOnline(_ id:UUID,path:FlightPath) async throws {
+        path.mark("waiting-online")
+        status=""
+        todo=["Turn Airplane Mode **off**. Mobile Dive asks for it again in a moment."];todoNow=0
+        try await waitPath(id,path:path,online:true)
+        todo=[]
+        status="Starting the local connection…"
     }
     /// iOS closes its pairing service while cellular is the only network. It
     /// opens again on Wi-Fi or offline, and a link made then keeps working after
@@ -369,7 +381,9 @@ import AVFAudio
         restoreData=true
         status=""
         todo=["Open Control Center and turn on **Airplane Mode**.","Close Control Center and wait here.","Turn Airplane Mode **off** again."];todoNow=0
+        airplane = .on
         try await waitPath(id,path:path,online:false)
+        airplane=nil
         restoreData=path.kind != .wifi
         if restoreData {todoNow=1} else {todo=[]}
         status="Checking iPhone controls…"
@@ -1029,7 +1043,7 @@ import AVFAudio
             status=""
             // The owner already agreed to the download. Let Try again resume it.
             supportStep = supportStep == .offer || (preparing && problem?.fix == .prepare) ? .offer : .idle
-            link=nil;checking=false;preparing=false
+            link=nil;checking=false;preparing=false;airplane=nil
             level=0;pending=false;phase = .idle;signedIn=connected
             explain(problem,path:kept)
             if fault != nil {lastAnswer=nil;checked=false}
@@ -1081,9 +1095,14 @@ import AVFAudio
         if next == .start {
             guard live.phase == .idle,!live.signingIn,!setup.busy,!setup.pairing,missing == nil,
                   UIApplication.shared.applicationState == .background else {return false}
+            guard await FlightPath.onWiFi() else {return false}
         }
         try await press(next)
         return true
+    }
+    static func isOnCall() async -> Bool {
+        if let closing=live.closing {await closing.value}
+        return live.phase != .idle
     }
     /// What the owner still has to do in the app before a call can start elsewhere.
     private static var missing:FlightFault? {setup.repairSuggested ? .pairSaved:live.missing}
