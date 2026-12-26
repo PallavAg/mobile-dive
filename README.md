@@ -34,7 +34,7 @@ Tap **More options** during setup, or change it later under Settings → Your AI
 | **OpenRouter** | Good, depends on the model | 1 to 3 seconds a step | Pay for what you use | The model’s maker. ElevenLabs hears you |
 | **Local** | Simple requests | About a second for a named button, 2 to 4 otherwise | Free | Nobody. It stays on your iPhone |
 
-**Local** runs Microsoft’s Sico-GUI 4B on the Neural Engine. It needs an iPhone with 8 GB of memory, a 2.6 GB download and a one-time setup of 10 to 40 minutes. It opens apps, changes settings, taps what you name and answers questions about the screen. It gets lost in long tasks and on long web pages. It was tested on an iPhone 17 Pro and an iPhone 18 Pro. **It isn’t in the public TestFlight beta yet**, so for now you [build it from source](Docs/Development.md).
+**Local** runs Microsoft’s Sico-GUI 4B on the Neural Engine. It needs an iPhone with 8 GB of memory, a 2.6 GB download and a one-time setup of 10 to 40 minutes. It opens apps, changes settings, taps what you name and answers questions about the screen. It gets lost in long tasks and on long web pages. It was tested on an iPhone 17 Pro and an iPhone 18 Pro. It’s in the public beta from build 43.
 
 ### When something goes wrong
 
