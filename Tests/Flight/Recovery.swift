@@ -31,6 +31,8 @@ class Feed {
     init(names:Int=7){self.names=names}
     func prepare()async{prepared+=1}
     func current(budget:Int=650)async->FlightScene?{failed ? nil:FlightScene(ok:true,pid:42)}
+    var heals=0
+    func heal()async->Bool {heals+=1;return true}
     func reopenContext()async->FlightScene? {resets+=1;return nil}
     func open(_ data:Data,port:UInt16)async->FlightAttempt {.at(.done,.none,port:port)}
     func close()async{closed=true}
@@ -43,7 +45,7 @@ class Feed {
     var lastApp:String?,outside:Int32=0,stranger:Int32?,stuck=false,switches=0
     var monitor:Task<Void,Never>?, pending=false,arriving=0.0,recovery=ControlRecovery(),recoveryCount=0,messages=[SessionNotices.Event]()
     lazy var notices=SessionNotices{self.messages.append($0)}
-    var ask:Int?,voice=Voice(),controls=Controls(),level:Float=0,askedAt=0.0,renewedAt=0.0
+    var healedAt=0.0,ask:Int?,voice=Voice(),controls=Controls(),level:Float=0,askedAt=0.0,renewedAt=0.0
     /// The clock moves in steps, and says when the call was found forgotten.
     func quiet(from start:Double,to end:Double,_ each:(Double)->Void={_ in})->Double? {
         askedAt=start;renewedAt=start
@@ -51,6 +53,7 @@ class Feed {
         return nil
     }
     func audit(_ s:String){precondition(s=="recovering")}
+    func tell(_ front:Int32){}
     func advance(_ time:Double){now=time;capture?.lastAudioAt=time}
     static func main()async throws {
         let t=Trial(), old=t.driver!
@@ -66,7 +69,7 @@ class Feed {
         precondition(t.recoveryCount==0 && t.session?.fences==0)
         t.advance(12)
         for _ in 0..<200 where t.driver===old || t.recovery.paused || t.driver?.prepared != 1 {try await Task.sleep(for:.milliseconds(25))}
-        precondition(t.driver !== old && old.closed && t.driver?.prepared==1 && t.ready(t.ticket) && !t.ready(UUID()))
+        precondition(t.driver !== old && old.closed && old.heals==0 && t.driver?.prepared==1 && t.ready(t.ticket) && !t.ready(UUID()))
         precondition(t.recoveryCount==1 && t.session?.fences==1 && t.session?.revisions==1)
         precondition(t.messages.isEmpty)
         // An app that opens by itself starts a new view. One the session asked

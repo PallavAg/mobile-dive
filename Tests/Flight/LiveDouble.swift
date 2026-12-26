@@ -53,6 +53,7 @@ struct SelfCheckView: View {
         case "keyboard": KeyboardPage(selected: .constant(TypingLayout.defaultID))
         case "ai": YourAIPage(brain: .skydive) { _ in }
         case "mix": YourAIPage(brain: .mix) { _ in }
+        case "mind": YourAIPage(brain: .phone) { _ in }
         case "action", "control", "siri": StartWayPage(way: StartWay(rawValue: kind)!)
         default: TopicPage(topic: (Topic.talk + Topic.setup).first { $0.id == kind }!)
         }
@@ -73,6 +74,44 @@ enum RouterProbe {
     static func run(_ setup: RouterSetup) async -> Outcome { .hit(seconds: 1.2) }
 }
 
+/// The AI on this phone, without its files.
+@MainActor @Observable final class PhoneMind {
+    static let shared = PhoneMind()
+    enum State: Equatable { case missing, waiting, downloading(Int64), preparing(Date, part: Int), ready, failed(String) }
+    /// `--test-mind…` starts with it picked. Otherwise it is there for the asking.
+    static let asked = ProcessInfo.processInfo.arguments.first { $0.hasPrefix("--test-mind") }
+    var state: State = switch asked {
+    case "--test-mind", "--test-mind-again": .ready
+    case "--test-mind-load": .downloading(1_240_000_000)
+    case "--test-mind-setup": .preparing(.now.addingTimeInterval(-192), part: 1)
+    case "--test-mind-failed": .failed("Free up 3 GB on this iPhone, then try again.")
+    default: .waiting
+    }
+    var tested: String?
+    var testing = false
+    var thinks = false
+    var present: Bool { state != .missing }
+    let held = true
+    static let minutes = 10
+    static let usual = 600.0, mend = 90.0
+    let mending: Date? = nil
+    let again: Date? = ProcessInfo.processInfo.arguments.contains("--test-mind-again") ? .now.addingTimeInterval(-400) : nil
+    var settling: Bool { again != nil }
+    static func reached(_ spent: Double, of usual: Double = 900) -> Double { spent / usual }
+    static let here = false
+    func prepare() { state = .preparing(.now, part: 1) }
+    let jammed = false
+    func wake() {}
+    func sleep() {}
+    func stop() { state = .waiting }
+    func remove() { state = .waiting }
+    func test() async { tested = "Works · 4.1 s a step" }
+}
+enum MindDownload { static let bytes = 2_633_581_821 }
+enum MindReport { static func text() -> String { "MOBILE DIVE DEBUG REPORT" } }
+enum MindLog { static func add(_ words: String) {}; static func woke() {} }
+@MainActor final class CrashNotes { static let shared = CrashNotes(); func listen() {} }
+
 /// The button in Control Center is not part of this target.
 @MainActor enum ControlHost {
     static let setup = FlightModel(), live = FlightLive()
@@ -84,7 +123,8 @@ enum RouterProbe {
     let account = OfflineAccount()
     let controls = CallControlSync(save: { _ in true }, reload: {}, requestIdleRead: { false }, idleWasRead: { true }, retry: {})
     @Published var phase: SoloPhase = .idle
-    @Published var brain = Brain.skydive
+    @Published var brain: Brain = PhoneMind.asked != nil ? .phone : .skydive
+    func mindChanged() {}
     func use(_ next: Brain) { brain = next }
     func connect(key: String) async -> String? { "OpenRouter didn’t accept that key." }
     @Published var signedIn = ProcessInfo.processInfo.arguments.contains("--test-signed-in")

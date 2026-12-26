@@ -51,11 +51,12 @@ struct DiveControlIntent: AppIntent {
 // This control starts the shared microphone and spoken replies together.
 extension DiveControlIntent: AudioRecordingIntent, AudioPlaybackIntent, LiveActivityIntent {}
 
-/// Nothing from the shared display or spoken conversation belongs on the
-/// Lock Screen. The system can show only connection state and elapsed time.
+/// With Skydive, only the connection and the time. An AI that Mobile Dive runs
+/// itself also shows its steps. A locked iPhone shows none of their words.
 struct DiveCallAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var connectedAt: Date?
+        var stage: CallStage?
     }
 }
 
@@ -64,6 +65,9 @@ struct DiveCallAttributes: ActivityAttributes {
     private typealias Call = Activity<DiveCallAttributes>
     private var current: Call?
     private var observation: Task<Void, Never>?
+    private var wanted = DiveCallAttributes.ContentState()
+    private var shown: DiveCallAttributes.ContentState?
+    private var sending: Task<Void, Never>?
 
     init() {
         // A killed process cannot finish its own Live Activity.
@@ -73,8 +77,10 @@ struct DiveCallAttributes: ActivityAttributes {
     }
 
     func begin(onDismiss: @escaping @MainActor () -> Void) throws {
+        wanted = .init()
+        shown = wanted
         let content = ActivityContent<DiveCallAttributes.ContentState>(
-            state: .init(connectedAt: nil), staleDate: Date().addingTimeInterval(90))
+            state: wanted, staleDate: Date().addingTimeInterval(90))
         let activity = try Call.request(attributes: DiveCallAttributes(), content: content, pushType: nil)
         current = activity
         observation = Task { [weak self] in
@@ -89,10 +95,26 @@ struct DiveCallAttributes: ActivityAttributes {
     }
 
     func connected() {
-        guard let current else { return }
-        let now = Date()
-        Task {
-            await current.update(.init(state: .init(connectedAt: now), staleDate: nil))
+        wanted.connectedAt = Date()
+        send()
+    }
+    func show(_ stage: CallStage) {
+        wanted.stage = stage
+        send()
+    }
+    /// One at a time, so an old stage never arrives after a new one. Whatever
+    /// was over before its turn came is left out.
+    private func send() {
+        guard sending == nil, current != nil, wanted != shown else { return }
+        sending = Task { [weak self] in
+            while let self, let current, wanted != shown {
+                let next = wanted
+                // A call with stages ends after two quiet minutes. If the app is
+                // gone, nobody else would say so.
+                await current.update(.init(state: next, staleDate: next.stage == nil ? nil : Date().addingTimeInterval(180)))
+                shown = next
+            }
+            self?.sending = nil
         }
     }
 

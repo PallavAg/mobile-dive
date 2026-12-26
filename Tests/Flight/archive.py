@@ -31,7 +31,7 @@ def verify(b,identifier):
             assert b'--test-missing' not in exe and b'--test-signed-in' not in exe
             assert b'selfcheck.json' not in exe and b'Troubleshooting.md' in exe
             assert set(i['NSBonjourServices'])=={'_remotepairing-pairable-host._tcp','_remotepairing._tcp'}
-            assert i['BGTaskSchedulerPermittedIdentifiers']==[identifier+'.pairing.*']
+            assert i['BGTaskSchedulerPermittedIdentifiers']==[identifier+'.pairing.*',identifier+'.mind.*']
     live=b==root and int(i['CFBundleVersion'])>=3
     if live:
         assert i.get('NSMicrophoneUsageDescription')

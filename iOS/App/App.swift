@@ -3,6 +3,10 @@ import SwiftUI
 @main struct FlightApp: App {
     @StateObject private var check = ControlHost.setup
     @StateObject private var live = ControlHost.live
+    init() {
+        CrashNotes.shared.listen()
+        MindLog.woke()
+    }
     @ViewBuilder private var root: some View {
         #if DEBUG
         if let kind = SelfCheck.requested { SelfCheckView(kind: kind, model: check, live: live) }

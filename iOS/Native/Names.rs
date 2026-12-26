@@ -64,7 +64,7 @@ pub struct FlightNames(Mutex<Option<(Instant, Vec<Named>)>>);
 const STALE: Duration = Duration::from_secs(20);
 
 /// Asks one service without holding the device, so inputs go on meanwhile.
-fn ask<T: Send, F: std::future::Future<Output = Option<T>>>(device: &RRDevice, budget_ms: u64, work: impl FnOnce(AdapterHandle, RsdHandshake) -> F + Send) -> Option<T> {
+pub(super) fn ask<T: Send, F: std::future::Future<Output = Option<T>>>(device: &RRDevice, budget_ms: u64, work: impl FnOnce(AdapterHandle, RsdHandshake) -> F + Send) -> Option<T> {
     with_room(||{
         let (handle,handshake,stop)={
             let link=device.link.lock().unwrap_or_else(|e|e.into_inner());
@@ -135,6 +135,22 @@ pub unsafe extern "C" fn flight_resolve_application(names:*mut FlightNames, devi
         resolve(&kept.as_ref()?.1,name)
     });
     found.map(c_string).unwrap_or(std::ptr::null_mut())
+}
+/// The label of the app that `pid` belongs to, for the owner's own report when
+/// the AI runs on this phone. Null when it can't tell.
+/// # Safety
+/// Both handles are live. The caller frees the answer with rr_string_free.
+#[no_mangle]
+pub unsafe extern "C" fn flight_front_name(names:*mut FlightNames, device:*mut RRDevice, pid:i32)->*mut c_char {
+    let (Some(list),Some(link))=(unsafe{names.as_ref()},unsafe{device.as_ref()}) else {return std::ptr::null_mut()};
+    let Some(path)=u32::try_from(pid).ok().and_then(|pid|program(link,pid)) else {return std::ptr::null_mut()};
+    let kept=list.0.lock().unwrap_or_else(|e|e.into_inner());
+    let apps=kept.as_ref().map_or(&[][..],|(_,apps)|apps.as_slice());
+    match place(apps,&path) {
+        Some(Place::Home) => c_string("home screen".into()),
+        Some(Place::App(id)) => apps.iter().find(|(_,known,_)|*known==id).map_or(std::ptr::null_mut(),|(label,_,_)|c_string(label.clone())),
+        None => std::ptr::null_mut(),
+    }
 }
 /// Brings the app that `pid` belongs to back to the front, or the Home Screen
 /// if that is what was there. Null, and nothing happens, when it can't tell.

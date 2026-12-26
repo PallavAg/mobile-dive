@@ -210,3 +210,94 @@ One more cut came while the request was still being spoken. The rest of it was l
 With no new picture for 54 seconds, Skydive closed the call with `server_closed`. With the last picture repeated every 15 seconds, the call was still open after 68. A damaged copy of the notes was turned down with `invalid_session`, which the app answers by dialling without them.
 
 Offline tests cover the replies, updates in parts, the packed pages, the repeat of the last picture and the five-second network limit. The distribution export passed its content and signature checks. Not verified on a phone: a real move between Wi-Fi and mobile data, and a call that drops by itself during shared use.
+
+## 1.0 (34) Local
+
+Called “On this iPhone” up to build 42.
+
+Internal testing only. Checked on an iPhone 17 Pro with a test copy of the app that was given drawn pictures and recorded speech instead of a shared screen and a microphone:
+
+- Download of the 12 parts, stopping it, going on after a stop, and a part that wasn't there yet.
+- First setup: 584 seconds. A second install on the same phone and iOS took 22 seconds.
+- 22 of 24 taps on real iPhone screenshots, median 3.8 seconds a step, with the app in the background. About 4.1 GB of memory.
+- Spoken requests, a question and “Hang up” during one call, and a second call after it. The first try at a second call failed, because iOS kept the first listener. Short sentences could get lost. Both are fixed.
+- Twelve practice tasks on drawn iPhone pages, on a Mac with the unconverted model: 9 done with quick answers, 12 with the second look described under Architecture.
+
+Known: it can miss that it is done and repeat a step. Not verified: a real call with a shared screen, setup from start to end in the background, other iPhones.
+
+### 1.0 (43)
+
+- Setup, the choice between the three AIs, a download, a setup and a failed one were checked in the simulator with stand-ins for the services. The download and the setup themselves haven't changed since build 42.
+- The comparison under More options is a judgment, not one measurement. Skydive, the models on OpenRouter and the one on the iPhone never did the same test. OpenRouter's best models passed 14 of 14 requests in Apple's apps at 1.3 to 1.8 seconds a step. The local one gets most named controls right in about a second, needs 2 to 4 with a picture, and got lost in several longer real tasks.
+- The closed Dynamic Island was seen in the simulator while listening, tapping and done, with only a symbol in each. Not checked: the same beside a real screen recording.
+- `make test` crashed once on a busy Mac. The stand-in for a call ran the app's code on several threads, which the app never does. It now runs on the main actor like the app, and 20 runs, four at a time, passed.
+
+### 1.0 (42)
+
+- The model on the phone now picks from the names of the controls before it looks at a picture. On the iPhone 17 Pro one look took 0.4 to 0.8 seconds, a step from a picture 3.4. Of the same 70 requests on 17 real pages, the names were right 47 times and the pictures 43.
+- Being sure matters more than being right on average. Of 148 requests, the rules in `MindList` tapped 32 of the 57 where it had an idea of a tap, and all 32 were right. The other 25 went to the picture. The first rule, one look and 70%, was right 45 of 46 times on the pages it was made with and 7 of 11 on new ones, so those numbers say little about other apps.
+- "Is it done?" needs no picture either: from 60% on the quick look was right 12 of 12 times and never too early.
+- Replayed inside the app with real pages of Settings: "Go to the night shift page" took 1.8 seconds instead of 12.9, and no longer goes on to flip a switch there. "Show the AirDrop settings" took 1.4, "Turn off use cellular data" 1.7. Requests that don't name anything, like "Change who can send me things", still take the picture's time and one of them went in circles.
+- iOS says whether a switch is on, where its knob is, which button leads back and what is on a web page in Safari. Apple's home page took 0.3 to 0.5 seconds. Hacker News didn't finish in 1.4 and goes to the picture.
+- Putting the model's own words in another form than it was trained on made it guess: letters for the names were right 37 of 74 times, the names themselves 48.
+- Not checked: a whole call with real touches. Touches sent from a Mac got lost while the test app was in a call. The app sends its own in another way, which hasn't changed.
+
+### 1.0 (41)
+
+- On the iPhone 18 Pro with build 40, over a cable: the half that reads the picture failed twice, and the repair worked in 70 seconds. Then loading neither failed nor ended, while the page said Ready. iOS's own compiler (`ANECompilerService`) ran at full load the whole time: iOS had lost the larger half too and was making it again, which took 37 minutes the first time. The app now notices after 40 seconds, shows "Setting up again" with the time, asks for background time, logs every minute, and says so in a call instead of waiting without a word.
+- MD-60 on the same phone wasn't the app's connection. iOS's helper for it (`axauditd`) ran but answered nobody, also not the Mac: 6 of 6 tries failed. On the iPhone 17 Pro, ending a working helper brought back a new one, once after some seconds and once within 0.1 seconds, on the same port. The app now does that once by itself and otherwise says that the iPhone needs a restart. Not checked: ending a helper that hangs, and the same from inside the app.
+- iOS names every control of the app in front, also symbols. On the iPhone 17 Pro that took 0.1 to 0.4 seconds for 13 to 41 elements with four questions at once. 64 at once, as the library did it, mostly got no answer. Reading the text on a picture takes 0.2 seconds, the AI 2.4 to 3.6. So a control named by its owner is now looked up there when its name isn't written on the screen: in Calculator "history" and "change mode" were found that way, in Settings the switch of "true tone". Not checked: a real call with it.
+- Parts of a web page, and apps that don't name their buttons, still need the AI. In Notes and Maps some buttons weren't found.
+
+### 1.0 (40)
+
+- Build 39 named the part on the iPhone 18 Pro: the half that reads the picture, every time, within a second. Another app with Core AI [describes the same error](https://github.com/ultralytics/yolo-ios-app/blob/main/docs/performance.md) for an entry that went stale with a reinstall, and that deleting the entry fixes it. The app now does this by itself, for this half only. The first setup took 84 seconds for it on the iPhone 18 Pro.
+- With the same failure injected on the iPhone 17 Pro during a call, the app said it was repairing the AI, had iOS make the half again in 50 seconds and then answered the question. Cut off in the middle, it finished at the next opening. When the repair didn't help, it wasn't repeated and the page offered Set up again.
+- The real fault could not be made on the iPhone 17 Pro. Replacing the model file, changing it and removing the prepared picture data all still opened.
+- "Go home, open apple.com and find the latest MacBook Pro" ended as "....... and find the latest MacBook Pro." The app now keeps what was heard before the dots.
+- MD-60 after that call could not be repeated either: all 40 channels opened on the iPhone 17 Pro, after a polite end, a dropped one, a request cut off halfway and a lost tunnel, next to a second client and while the AI loaded. Nothing was changed for it.
+- Not checked: the repair on the iPhone 18 Pro.
+
+### 1.0 (39)
+
+- On the iPhone 18 Pro, iOS did not open the prepared AI after the update to build 38. Every step ended with "nilError" and the call with MD-70. The cause isn't known. Installing one build over another twice on the iPhone 17 Pro did not repeat it, and files missing from what iOS prepared give other errors or a crash there. The load now names the part that failed, with everything iOS says about it.
+- With the prepared files broken on purpose on the iPhone 17 Pro, the app tried three times, the call went on, "What is 57 plus 12?" was answered without the model, and Set up again repaired the AI in 35 seconds without a download.
+- Every load used to keep about 0.85 GB for good, and iOS closed the app during the fourth. Swift never freed the engine's states. The engine now empties them, and after each of five loads the app was back at 0.07 to 0.18 GB.
+- Opening the app again while the AI was still loading started a second load next to the first. Now there is one.
+- "Do 96×159" reached the app as "to 96×159?" and was left alone. A bare sum now counts as a request, and "you do it" means the sentence before.
+- The log from the iPhone 18 Pro shrinks from 830 lines to the 72 of its own build in the report.
+- Not checked: whether the AI opens on the iPhone 18 Pro with this build.
+
+### 1.0 (38)
+
+- The third real call on an iPhone 18 Pro spent 188 seconds and 45 steps on "Now find the price of the latest MacBook Pro." and failed. The model typed the same words six times, because its history never said that it had typed, and waited eleven times without being told that nothing changed. Both are in the history now. The same request opens a Google search first. On the real page, on the iPhone 17 Pro, the unconverted model on a Mac answered it in one step.
+- Every stage was seen in the Dynamic Island of the iPhone 17 Pro, small and held open, and on the card in Notification Center.
+- After 30 seconds iOS refuses updates from an app that only plays audio. A background task doesn't help. While the app records with the microphone, as in every call, updates still arrive.
+- The word in the island doesn't disturb the model: 22 of 24 taps on real iPhone screenshots with and without it, with the same two misses. Steps of a call took as long with the island as without.
+- Not checked: a real call with screen sharing on this build, the card on a locked iPhone, and any of this on an iPhone 18 Pro.
+
+### 1.0 (37)
+
+- The second real call on an iPhone 18 Pro needed 5 to 7.8 seconds for a step. The phone was cool and Low Power Mode off, so why it was slower than the day's first call isn't known.
+- A step on the iPhone 17 Pro, same 8 screens, same answers word for word: 3.6 seconds before, 3.1 with guesses checked in the same run (14 to 23 runs instead of 27 to 32), 1.1 when the model had read the screen while its owner talked.
+- In spoken calls there, "Which letter is green?" was answered 1.6 seconds after the voice stopped, and "Tap on the letter K" done 1.7 seconds after it, without the model. Later steps of a long task take about 2.8 seconds.
+- Reading the screen early doesn't disturb speech recognition: 6 spoken sums came out the same with and without it. While the model works, the last word on "Scroll down" was sometimes "Scroll." The longer guess before it now counts.
+- Rows and switches in Settings were found on the iPhone 17 Pro for Appearance, Bluetooth, Airplane Mode, Silent Mode, Display, Location Services and Power Mode. Cellular Data and Personal Hotspot were dimmed by Airplane Mode there, so their switches weren't read. One switch, True Tone, was really turned off and on.
+- Apple's own model was tried twice. As a reader of requests it turned about 8 of 35 into something else ("Set a timer" became a sum) at 0.84 seconds each. In 12 practice tasks it finished 4, against 12. It isn't used.
+- Not checked: a real call with screen sharing on this build, and any of this on an iPhone 18 Pro.
+
+### 1.0 (36)
+
+- The first real call with the AI on an iPhone 18 Pro lasted 152 seconds: 23 sentences heard, 15 steps, 3.4 to 4.2 seconds each, 4.9 GB of memory, cool. It went badly for reasons outside the model. Eight of the sentences were half sentences or voices from the room, and each ended the request before it. Every short request carried all earlier ones with it, so "Continue." answered an old sum again. "Open apple.com" looked for an app of that name.
+- Sentences are now sorted before the model sees them. `Tests/Flight/Moves.swift` replays made-up ones like them. Spoken into the app on an iPhone 17 Pro, "I got", "Denver needs" and "waiting" are left alone, and the request goes on.
+- Web addresses and Google searches go straight to Safari through iOS's own way to open an app with an address. Checked on the iPhone 17 Pro with the same request from a Mac.
+- The iPhone's Calculator ignores a keyboard. With "Tap one key per step." the model pressed 8 and 9 for "type 89" on the real phone. Before, it pressed one key and called that done.
+- A second look only when it is about to do the same thing in the same place: 12 of 12 practice tasks in 52 steps with 14 second looks, against 61 and 22.
+- A call that had ended opened speech recognition once more. iOS allows only one, so the next call in the same run of the app heard nothing. Two calls in a row now both hear.
+- Not solved: finding something on a long web page. "Open apple.com and tap on Mac" opened the page and then scrolled past it.
+
+### 1.0 (35)
+
+- On the first iPhone 18 Pro (iOS 27.3, hot), part 1 of the setup took 84 seconds against 51 on the iPhone 17 Pro, and part 2 took 38 minutes. iOS took the background time back after 10 minutes. Then the first load took another 37 minutes and ended with a cool phone, so iOS had probably paused the app behind others. The background time now lasts until that load is done. Loads after that took 8 seconds, and a step 2.4. Why the time was taken back isn't known: a heat limit, a swipe on the progress or the progress standing still near its end.
+- Apple's compiler on a Mac needs 276 seconds for part 1 for the iPhone 18 Pro's chip and 126 for the iPhone 17 Pro's. For part 2 it needs 43 minutes against 6. Build 35 starts its timer there from 25 minutes, which is too low. The iPhone itself took 39 minutes in all, which the code now uses, and after that the last real time.
+- On the iPhone 17 Pro, a setup held open for 324 seconds behind another app, five times the time it expected, kept its background time. After the time was taken away on purpose, the app got it back three seconds later.

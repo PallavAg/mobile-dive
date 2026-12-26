@@ -147,7 +147,7 @@ The profile routes one private address, `10.7.0.1`, back to this iPhone. It has 
 
 **The local VPN didn’t start**
 
-Another VPN or a VPN rule may be holding the connection.
+Another VPN or a VPN rule may be holding the connection. If the iPhone is offline, join a Wi-Fi network first. It doesn’t need internet access.
 
 1. In Settings → General → VPN & Device Management, disconnect other VPNs.
 2. Turn off Connect On Demand for any VPN that keeps coming back.
@@ -409,15 +409,14 @@ Mobile Dive left the screen before setup finished.
 
 ### MD-60
 
-**iOS isn’t sharing screen state**
+**Your iPhone needs a restart**
 
-Controls opened, but iOS didn’t say which app is in front. Only one device can ask at a time.
+Controls opened, but the part of iOS that knows which app is in front (`axauditd`) stopped answering.
 
-1. Unplug this iPhone from your Mac, or close Xcode, Device Hub and Accessibility Inspector.
-2. Close other apps that control this iPhone.
-3. Restart your iPhone if it still happens.
+1. Restart your iPhone, unlock it and tap **Try again**.
+2. If it’s still there, close Xcode, Device Hub and Accessibility Inspector on your Mac, and other apps that control this iPhone.
 
-iOS answers one accessibility client at a time. A Mac with Xcode, Device Hub or Accessibility Inspector attached can hold that place.
+From 1.0 (41) the app restarts that part by itself first, so this only shows when that didn’t help. The report then has `helper-restarted`, or `helper-stays` if iOS refused. If the AI on this iPhone is being set up, wait for it: a restart starts that over.
 
 ### MD-61
 
@@ -460,6 +459,14 @@ Mobile Dive stopped so the local VPN wouldn’t stay on.
 Mobile Dive stopped while this iPhone was offline.
 
 1. Turn off Airplane Mode, or turn Cellular Data back on in Control Center.
+
+### The AI didn’t open
+
+This is about Local only, the AI on the iPhone. iOS prepared the AI, but doesn’t open it. After an update the app repairs the usual cause by itself in a minute or two. You see this only if that didn’t help.
+
+1. Restart your iPhone and open Mobile Dive.
+2. If it still doesn’t open, tap Set up again under Settings, Your AI. Nothing is downloaded again. It can take 40 minutes on an iPhone 18 Pro.
+3. If it repeats, tap Copy debug report on the same page and send it.
 
 ## During a session
 

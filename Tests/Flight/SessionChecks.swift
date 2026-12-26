@@ -3,7 +3,7 @@ import CoreGraphics
 import CoreText
 import zlib
 
-@main struct SessionChecks {
+@main @MainActor struct SessionChecks {
     static func sample(_ lines: [(String, CGFloat)], light: Bool = false) -> CGImage {
         let context = CGContext(data: nil, width: 704, height: 1536, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
@@ -489,7 +489,8 @@ final class TestDriver {
     func resolve(_ name:String)async->String?{nil}
     func current()async->FlightScene?{ reads+=1;return FlightScene(ok:true,pid:42) }
 }
-final class TestSession {
+// On the main actor like PhoneSession, whose code runs in here.
+@MainActor final class TestSession {
     var counters=[String:Int]()
     var onStep:((SessionStep)->Void)?
     var scrolling=false
@@ -537,6 +538,7 @@ final class TestSession {
     }
     var onAnswer:((String)->Void)?
     var rejected=0,taps=0,events=0,switches=0,latencies=[Int]()
+    func refuse(_ why:@autoclosure ()->String)->Bool {rejected+=1;return false}
     func check(_ id:UUID)throws {precondition(id==ticket)}
     /// The controls are being repaired. The screen still arrives.
     var repairing=false

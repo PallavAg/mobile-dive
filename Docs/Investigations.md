@@ -2,7 +2,7 @@
 
 **Engineering field notes · December 16–21, 2026 · Through Mobile Dive 1.0 (17)**
 
-[Mobile Dive](https://mobile-dive.web.app/) · [Public beta](https://testflight.apple.com/join/v1aUvTQM) · [Build 17 source][current] · [Mac CLI][cli] · [Dive Browser beta](https://testflight.apple.com/join/hDQN7Bg6)
+[Mobile Dive](https://skydiveios.com/) · [Public beta](https://testflight.apple.com/join/v1aUvTQM) · [Build 17 source][current] · [Mac CLI][cli] · [Dive Browser beta](https://testflight.apple.com/join/hDQN7Bg6)
 
 The decisive test was small. We unplugged the iPhone, turned off Wi-Fi, launched an app from its Home Screen and watched Calculator display **38**. A fixed script had switched apps, entered 35 + 3 and read the answer back. That proved the phone could deliver its own input. It took several more experiments to prove that a voice model could choose the actions, that the session could survive app switches, and that Apple would distribute the resulting app.
 
@@ -299,7 +299,7 @@ The key design choice was to let **three different systems** do three jobs. Appl
 
 The local VPN makes a narrowly scoped connection to this same phone. It does not carry the WebRTC call through a company server. Starting it can displace another VPN. The full screen and microphone still leave the device for OpenAI. Local pairing and session material use the Keychain. No separate Skydive API key is entered in the app.
 
-**Setting up the standalone app.** On build 17, start on trusted Wi-Fi, approve local pairing in Developer Mode, return to the app and approve the temporary VPN. If developer support is missing, Setup details explains the 20.5 MB download and Apple’s device-specific authorization. Use Test one tap before connecting ChatGPT. The older Mac QR code and previously installed desktop audio driver are unnecessary for this path. [Setup walkthrough](https://mobile-dive.web.app/#setup)
+**Setting up the standalone app.** On build 17, start on trusted Wi-Fi, approve local pairing in Developer Mode, return to the app and approve the temporary VPN. If developer support is missing, Setup details explains the 20.5 MB download and Apple’s device-specific authorization. Use Test one tap before connecting ChatGPT. The older Mac QR code and previously installed desktop audio driver are unnecessary for this path. [Setup walkthrough](https://skydiveios.com/#setup)
 
 **First proof.** Flight 1 sent a tap and UIKit saw it, but the app decoded the native reply incorrectly. Flight 2 required both a successful response and the actual touch event. Flight 3 then completed a real 15-second Wi-Fi call while unplugged. The owner saw 1,363, switched to Clock and returned to Calculator. The app recorded seven taps and three navigation actions with no rejected input. The median local tap time was 248 ms.
 
@@ -307,7 +307,7 @@ The local VPN makes a narrowly scoped connection to this same phone. It does not
 
 **Privacy tradeoff.** Build 17 does not scan words on the screen to decide which buttons or apps are acceptable. The model can still make mistakes. Private information and notification previews may be visible to the model. Stay present, hide previews and stop sharing before sensitive tasks. Use the sharing indicator or return to Mobile Dive to end a session. Stopping input during recovery does not stop media sharing.
 
-[Capture][capture] · [WebRTC session and app prompt][session] · [Action decoder][decoder] · [Input driver][driver] · [VPN route][route] · [Privacy notice](https://mobile-dive.web.app/privacy)
+[Capture][capture] · [WebRTC session and app prompt][session] · [Action decoder][decoder] · [Input driver][driver] · [VPN route][route] · [Privacy notice](https://skydiveios.com/privacy)
 
 ## Cellular startup
 

@@ -70,10 +70,12 @@ struct Connection: Codable {
 enum Gesture:Codable, Equatable {
     case tap(Double,Double), hold(Double,Double,Double), drag(Double,Double,Double,Double,Double), text(String), enter, erase
     case home, spotlight, switcher, open(String)
+    /// A web address, in Safari.
+    case page(String)
     /// Long enough for iOS to open a menu.
     static let press=0.9
     var navigation:Bool {
-        switch self {case .home,.spotlight,.switcher,.open:return true;default:return false}
+        switch self {case .home,.spotlight,.switcher,.open,.page:return true;default:return false}
     }
     var types:Bool {
         switch self {case .text,.enter,.erase:return true;default:return false}
@@ -109,6 +111,7 @@ enum Gesture:Codable, Equatable {
         case let .drag(x,y,u,v,d):return good(x,y) && good(u,v) && (0.15...0.65).contains(d) && (x != u || y != v)
         case .text(let s):return !LaunchName.reserved(s) && (1...128).contains(s.utf8.count) && !s.unicodeScalars.contains{CharacterSet.controlCharacters.contains($0)}
         case .open(let name):return LaunchName.valid(name)
+        case .page(let address):return (address.hasPrefix("https://") || PhoneSetting.addresses.contains(address)) && address.utf8.count<=600 && address.unicodeScalars.allSatisfy{$0.isASCII && $0.value>32}
         case .home,.spotlight,.switcher,.enter,.erase:return true
         }
     }

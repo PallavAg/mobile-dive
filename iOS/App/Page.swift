@@ -134,12 +134,16 @@ private struct PageScroll<Content: View>: View {
     }
 }
 /// A second level inside the sheet.
-struct ChoicePage<Content: View>: View {
+struct ChoicePage<Content: View, Bottom: View>: View {
     let title: LocalizedStringKey
     @ViewBuilder let content: Content
+    @ViewBuilder let bottom: Bottom
     var body: some View {
-        PageScroll { content }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        PageScroll { content }.modifier(PageBottom(bar: bottom)).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
     }
+}
+extension ChoicePage where Bottom == EmptyView {
+    init(title: LocalizedStringKey, @ViewBuilder content: () -> Content) { self.init(title: title, content: content) { EmptyView() } }
 }
 
 extension View {

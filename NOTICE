@@ -60,3 +60,5 @@ Spoken replies use FluidAudio by FluidInference and Paradee-8M by Sahil Mahendra
 
 Keyboard layouts are adapted from Unicode CLDR release 43, keyboards/osx.
 See iOS/App/Unicode-License.txt for the copyright notice and license.
+
+Local, the AI on the iPhone, uses Sico-GUI-4B by Microsoft (MIT License), converted for Apple's Neural Engine, and runs it with Apple's coreai-models, changed as shown in iOS/Mind/coreai-models.patch. The model is a separate download. See iOS/App/DiveMind-LICENSES.txt.

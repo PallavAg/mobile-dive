@@ -201,8 +201,10 @@ pub struct PushedAt {
 /// Where answers go while requests are out (one caller at a time, [`Session::requests`])
 type Waiter = Arc<Mutex<Option<mpsc::UnboundedSender<Response>>>>;
 /// Attribute requests sent at once in a walk: answers carry the element they are for, so they need no waiting one by
-/// one (a walk of 57 elements took 2.5 s one at a time over USB)
-const BATCH: usize = 64;
+/// one (a walk of 57 elements took 2.5 s one at a time over USB).
+/// Mobile Dive: 4 instead of 64. On an iPhone 17 Pro, 16 at once often got no answer at all, one at a time took 2.6 s
+/// for 41 elements, and 4 took 0.4 s.
+const BATCH: usize = 4;
 
 #[cfg(test)]
 #[derive(Default)]
@@ -815,6 +817,28 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         prune: u64,
     ) -> Result<(Vec<Element>, Option<WalkCutoff>)> {
         self.walk_report_attrs(root, limit, budget, prune, &attr::WALK).await
+    }
+
+    /// Mobile Dive: whether a switch is on. Its value is the only one ever asked for.
+    pub async fn switch_on(&self, switch: ObjectRef, budget: Duration) -> Option<bool> {
+        let value = [("attributes", Param::Ints(vec![attr::VALUE as i64]))];
+        let r = self.request_within(request::ATTRIBUTES, Some(switch), &value, budget).await.ok()?;
+        match tree::element(Some(switch), &r.result, None, 0).0.value.as_str() {
+            "1" => Some(true),
+            "0" => Some(false),
+            _ => None,
+        }
+    }
+
+    /// Mobile Dive: names and places only.
+    pub async fn walk_names(
+        &self,
+        root: ObjectRef,
+        limit: usize,
+        budget: Duration,
+        prune: u64,
+    ) -> Result<(Vec<Element>, Option<WalkCutoff>)> {
+        self.walk_report_attrs(root, limit, budget, prune, &attr::NAMES).await
     }
 
     async fn walk_report_attrs(

@@ -1,0 +1,313 @@
+diff --git a/swift/Sources/CoreAILanguageModels/Handlers/InputHandler+MRoPE.swift b/swift/Sources/CoreAILanguageModels/Handlers/InputHandler+MRoPE.swift
+index 40fef27..9a9e5db 100644
+--- a/swift/Sources/CoreAILanguageModels/Handlers/InputHandler+MRoPE.swift
++++ b/swift/Sources/CoreAILanguageModels/Handlers/InputHandler+MRoPE.swift
+@@ -161,9 +161,17 @@ struct MRoPEInputHandler: StaticInputHandler {
+ 
+     /// One text position per slot of the block, padding included: `alignedStep + slot`.
+     static func textPositions(_ context: InputContext) -> [MRoPEPosition] {
+-        (0..<context.batchSize).map { MRoPEPosition.text(context.alignedStep + $0) }
++        let plan = Self.plan
++        guard let last = plan.last else { return (0..<context.batchSize).map { MRoPEPosition.text(context.alignedStep + $0) } }
++        return (0..<context.batchSize).map {
++            let p = context.alignedStep + $0
++            return p < plan.count ? plan[p] : MRoPEPosition.text(last.time + 1 + p - plan.count)
++        }
+     }
+ 
++    /// The position of every prompt token when the prompt holds a picture. It ends in words, and new words count on from there.
++    nonisolated(unsafe) static var plan: [MRoPEPosition] = []
++
+     private func fillTable(
+         name: String,
+         descriptors: BucketedInputDescriptors,
+diff --git a/swift/Sources/CoreAILanguageModels/Handlers/StateHandler+Static.swift b/swift/Sources/CoreAILanguageModels/Handlers/StateHandler+Static.swift
+index 9afd9d3..a9b7a90 100644
+--- a/swift/Sources/CoreAILanguageModels/Handlers/StateHandler+Static.swift
++++ b/swift/Sources/CoreAILanguageModels/Handlers/StateHandler+Static.swift
+@@ -110,6 +110,25 @@ final class FixedStaticState: StaticStateStorage {
+         checkpointPosition = position
+     }
+ 
++    private var keptArrays: [[String: NDArray]] = [[:], [:], [:]]
++    /// Holds on to the states after an opening that never changes (0), after a picture (1) or after the blank one (2).
++    func keep(_ place: Int) {
++        for name in stateNames {
++            if keptArrays[place][name] == nil { keptArrays[place][name] = NDArray(shape: arrays[name]!.shape, scalarType: arrays[name]!.scalarType) }
++            copyNDArrayContents(from: arrays[name]!, to: &keptArrays[place][name]!)
++        }
++    }
++    /// Swift never frees this object, so its engine empties it. Otherwise every load would cost 0.6 GB for good.
++    func letGo() {
++        arrays = [:]
++        keptArrays = [[:], [:], [:]]
++        checkpointArrays = [:]
++    }
++    func putBack(_ place: Int) {
++        for name in stateNames { copyNDArrayContents(from: keptArrays[place][name]!, to: &arrays[name]!) }
++        discardCheckpoint()
++    }
++
+     /// Puts the saved copy back. The copy stays, so it can be restored again.
+     func restoreCheckpoint() {
+         precondition(checkpointPosition != nil, "restoreCheckpoint without a saved copy")
+diff --git a/swift/Sources/CoreAILanguageModels/InferenceEngines/CoreAIStaticShapeEngine+Multimodal.swift b/swift/Sources/CoreAILanguageModels/InferenceEngines/CoreAIStaticShapeEngine+Multimodal.swift
+index a2877f8..260aad2 100644
+--- a/swift/Sources/CoreAILanguageModels/InferenceEngines/CoreAIStaticShapeEngine+Multimodal.swift
++++ b/swift/Sources/CoreAILanguageModels/InferenceEngines/CoreAIStaticShapeEngine+Multimodal.swift
+@@ -72,7 +72,7 @@ extension StaticShapeEngine: MultimodalInferenceEngine {
+         // features in *before* that scaling is applied to the merged sequence. Predivide
+         // here so that after the graph's uniform embed_scale multiply, the image rows
+         // land back at the projector's original (unscaled) magnitude.
+-        let invEmbedScale = LogitsScalarType(1.0 / Double(hiddenDim).squareRoot())
++        let invEmbedScale = MRoPEInputHandler.plan.isEmpty ? LogitsScalarType(1.0 / Double(hiddenDim).squareRoot()) : 1
+         var scattered = 0
+         image.view(as: LogitsScalarType.self).withUnsafePointer { imgPtr, _, _ in
+             var dstView = gathered.mutableView(as: LogitsScalarType.self)
+@@ -373,3 +373,108 @@ extension StaticShapeEngine: MultimodalInferenceEngine {
+         imageTokenPositions = positions
+     }
+ }
++
++extension StaticShapeEngine {
++    /// Reads a prompt that holds one picture already turned into `rows` by `columns` pieces, and
++    /// writes the likeliest answer. `tokens` carries one `placeholder` for each piece, row by row.
++    /// With `same` the picture is the one of the last call and isn't read again. `limit` 0 only
++    /// reads the picture.
++    ///
++    /// Every run computes a whole block and the likeliest token after each of its tokens. So tokens
++    /// from `guess` ride along for free: those the model would have written count, the rest is
++    /// taken back. `each` gets every token and returns false to stop.
++    public func write(
++        picture: NDArray, same: Bool, rows: Int, columns: Int, placeholder: TokenId, tokens: [TokenId], limit: Int,
++        guess: ([TokenId]) -> [TokenId], each: (TokenId) -> Bool
++    ) async throws -> Int {
++        try await open(picture: picture, same: same, rows: rows, columns: columns, placeholder: placeholder, tokens: tokens, at: 1)
++        let known = processedTokenCount, prompt = limit > 0 ? tokens : Array(tokens.prefix(pictureEnd))
++        guard known < prompt.count else { return 0 }
++        let logits = try await forwardLastLogits(inputTokens: prompt)
++        remember(prompt[known...])
++        guard limit > 0 else { return 1 }
++        var scratch = [Float](), runs = 1, out = [TokenId]()
++        var next = logits.withUnsafeBufferPointer { Self.scanRow($0.baseAddress!, vocab: $0.count, count: 1, softcap: nil, scratch: &scratch).indices[0] }
++        while true {
++            out.append(next)
++            guard each(next), out.count < limit else { return runs }
++            if Self.halted?() == true { throw CancellationError() }
++            let start = processedTokenCount, bets = Array(guess(out).prefix(room))
++            let right = try await forwardPerPositionArgmax([next] + bets)
++            runs += 1
++            var good = 0
++            while good < bets.count, right[good] == bets[good] {
++                out.append(bets[good])
++                good += 1
++                guard each(bets[good - 1]), out.count < limit else { return runs }
++            }
++            takeBack(to: start + 1 + good)
++            next = right[good]
++        }
++    }
++    /// How likely each of `among` follows `tokens` if nothing else can, from 0 to 1. The picture is always the same
++    /// blank one. The odds are exact along the likeliest answer; the others keep what they had where they left it.
++    /// It costs one more run for each place where the likeliest answer still shares its beginning with another.
++    /// `first`: how likely each of `kinds` was at `spot`, out of everything that could have stood there.
++    public func odds(picture: NDArray, rows: Int, columns: Int, placeholder: TokenId, tokens: [TokenId], spot: Int, kinds: [TokenId], among: [[TokenId]]) async throws -> (odds: [Double], first: [Double], runs: Int) {
++        try await open(picture: picture, same: true, rows: rows, columns: columns, placeholder: placeholder, tokens: tokens, at: 2)
++        let known = processedTokenCount
++        peekAt = spot - 1
++        peeked = []
++        defer { peekAt = nil; peeked = [] }
++        var logits = try await forwardLastLogits(inputTokens: tokens)[...], runs = 1
++        remember(tokens[known...])
++        var first = kinds.map { _ in 0.0 }
++        if !peeked.isEmpty {
++            let most = Double(peeked.max() ?? 0), all = peeked.reduce(0.0) { $0 + exp(Double($1) - most) }
++            first = kinds.map { exp(Double(peeked[Int($0)]) - most) / all }
++        }
++        var odds = among.map { _ in 1.0 }, alive = Array(among.indices), at = 0, passed = [TokenId]()
++        while alive.count > 1 {
++            let next = Dictionary(grouping: alive) { at < among[$0].count ? among[$0][at] : -1 }
++            if next.count > 1 {
++                if !passed.isEmpty {
++                    if Self.halted?() == true { throw CancellationError() }
++                    logits = try await forwardWithPerPositionLogits(passed).last?[...] ?? []
++                    passed = []
++                    runs += 1
++                }
++                let top = Double(next.keys.map { $0 < 0 ? -.infinity : logits[Int($0)] }.max() ?? 0)
++                let weight = next.mapValues { _ in 0.0 }.merging(next.keys.map { ($0, $0 < 0 ? 0 : exp(Double(logits[Int($0)]) - top)) }) { $1 }
++                let all = weight.values.reduce(0, +)
++                for (token, ones) in next { for one in ones { odds[one] *= weight[token]! / all } }
++                alive = next[weight.max { $0.value < $1.value }!.key]!
++                if alive.count == 1 { break }
++            }
++            guard at < among[alive[0]].count else { break }
++            passed.append(among[alive[0]][at])
++            at += 1
++        }
++        return (odds, first, runs)
++    }
++    /// Goes to the end of the picture, or to the opening before it if that is a new one.
++    private func open(picture: NDArray, same: Bool, rows: Int, columns: Int, placeholder: TokenId, tokens: [TokenId], at place: Int) async throws {
++        let spots = tokens.indices.filter { tokens[$0] == placeholder }
++        guard spots.count == rows * columns, picture.shape[1] == spots.count, let first = spots.first else {
++            throw InferenceRuntimeError.invalidArgument("\(spots.count) placeholders for a \(rows) by \(columns) picture of \(picture.shape)")
++        }
++        let after = first + max(rows, columns) - (first + spots.count)
++        MRoPEInputHandler.plan = tokens.indices.map { i in
++            if i < first { return .text(i) }
++            let k = i - first
++            return k < spots.count
++                ? MRoPEPosition(time: first, height: first + k / columns, width: first + k % columns) : .text(i + after)
++        }
++        tokenBox.cancelActive()
++        let block = verifyTileWidth ?? 64
++        self.place = place
++        if !same || !reusePicture(for: tokens) {
++            pictureTokens[place] = []
++            pictureEnd = (first + spots.count) / block * block
++            reuseOpening(for: tokens, before: first)
++        }
++        if processedTokenCount > (pictureTokens[place].isEmpty ? Self.opening : pictureEnd) { try await reset(to: 0) }
++        pendingImageEmbeddings = picture
++        imageTokenPositions = spots
++    }
++}
+diff --git a/swift/Sources/CoreAILanguageModels/InferenceEngines/CoreAIStaticShapeEngine.swift b/swift/Sources/CoreAILanguageModels/InferenceEngines/CoreAIStaticShapeEngine.swift
+index e995e96..1c8659c 100644
+--- a/swift/Sources/CoreAILanguageModels/InferenceEngines/CoreAIStaticShapeEngine.swift
++++ b/swift/Sources/CoreAILanguageModels/InferenceEngines/CoreAIStaticShapeEngine.swift
+@@ -94,7 +94,23 @@ public final class StaticShapeEngine: InferenceEngine, @unchecked Sendable {
+     private let maxQueryLength: Int
+ 
+     // Persistent model states, classified and sized from the asset.
+-    private let states: StaticStateSet
++    let states: StaticStateSet
++    deinit { states.fixed?.letGo(); states.bucketed?.arrays = [:] }
++    /// The opening every picture request shares: its length, and its tokens once the states after it are kept.
++    public nonisolated(unsafe) static var opening = 0
++    nonisolated(unsafe) var openingTokens: [Int32] = []
++    /// The tokens up to the last whole block of a picture, once the states after it are kept: of the current
++    /// one (1) and of a blank one that stays for questions without a picture (2).
++    nonisolated(unsafe) var pictureTokens: [[Int32]] = [[], [], []]
++    nonisolated(unsafe) var pictureEnd = 0
++    nonisolated(unsafe) var place = 1
++    /// A token before the last one whose logits are wanted too, and those logits.
++    nonisolated(unsafe) var peekAt: Int?
++    nonisolated(unsafe) var peeked: [LogitsScalarType] = []
++    /// Whether the opening is kept, so a picture request can be given up at any point.
++    public var hasOpening: Bool { !openingTokens.isEmpty }
++    /// Asked before every block of tokens. True ends the request with `CancellationError`.
++    public nonisolated(unsafe) static var halted: (@Sendable () -> Bool)?
+ 
+     // Per-step inputs. Handlers fill pre-allocated buffers in place.
+     private let inputHandlers: [any StaticInputHandler]
+@@ -110,7 +126,7 @@ public final class StaticShapeEngine: InferenceEngine, @unchecked Sendable {
+     public var hasRecurrentState: Bool { states.rollback == .startOnly }
+ 
+     // Track in-flight generation via token
+-    private let tokenBox = GenerationTokenBox()
++    let tokenBox = GenerationTokenBox()
+ 
+     public var isBusy: Bool { tokenBox.isBusy }
+ 
+@@ -696,10 +712,17 @@ public final class StaticShapeEngine: InferenceEngine, @unchecked Sendable {
+         var currentPosition = processedTokenCount
+ 
+         while currentPosition < totalTokenCount {
++            if !openingTokens.isEmpty, Self.halted?() == true { throw CancellationError() }
++            keepStates(inputTokens, at: currentPosition)
+             let remaining = totalTokenCount - currentPosition
+-            let usePrefill = try usesPrefill(remaining: remaining, currentPosition: currentPosition)
+-            let graphName = try forwardGraph(
++            var usePrefill = try usesPrefill(remaining: remaining, currentPosition: currentPosition)
++            var graphName = try forwardGraph(
+                 numInputTokens: remaining, currentPosition: currentPosition, isPrefill: usePrefill)
++            // A block that only fills the states has no logits to look at.
++            if usePrefill, let spot = peekAt, case let size = try queryLength(of: graphName), spot / size == currentPosition / size {
++                usePrefill = false
++                graphName = try forwardGraph(numInputTokens: remaining, currentPosition: currentPosition, isPrefill: false)
++            }
+             let contextBucket = try contextLength(of: graphName)
+ 
+             // Lay out per-bucket states for this rung before binding.
+@@ -759,13 +782,28 @@ public final class StaticShapeEngine: InferenceEngine, @unchecked Sendable {
+                     }
+                 }
+                 copySpan.end()
++                // Every token of the block has its row. One more of them costs nothing.
++                if let spot = peekAt, (batchStartToken...batchEndToken).contains(spot) {
++                    peeked = Array(logits.extracting((spot - batchStartToken) * vocabSize..<(spot - batchStartToken + 1) * vocabSize).withUnsafeBufferPointer { Array($0) })
++                }
+             }
+ 
+             currentPosition = batchEndToken + 1
+             processedTokenCount = currentPosition
+         }
++        keepStates(inputTokens, at: currentPosition)
+         return logitBuffer
+     }
++    private func keepStates(_ tokens: [Int32], at position: Int) {
++        guard let fixed = states.fixed else { return }
++        if openingTokens.isEmpty, Self.opening > 0, position == Self.opening {
++            fixed.keep(0)
++            openingTokens = Array(tokens.prefix(position))
++        } else if pictureTokens[place].isEmpty, pictureEnd > 0, position == pictureEnd {
++            fixed.keep(place)
++            pictureTokens[place] = Array(tokens.prefix(position))
++        }
++    }
+ 
+     // MARK: - Speculative decoding support (per-position results for verification)
+ 
+@@ -1300,6 +1338,37 @@ public final class StaticShapeEngine: InferenceEngine, @unchecked Sendable {
+ 
+     /// Moves the cursor back to `position`. The one path every restart and rewind goes
+     /// through, so a restart always zeroes the states.
++    func reuseOpening(for tokens: [Int32], before first: Int) {
++        let n = openingTokens.count
++        guard n > 0, n <= first, processedTokenCount >= n, history.count >= n, Array(tokens.prefix(n)) == openingTokens else { return }
++        states.fixed?.putBack(0)
++        processedTokenCount = n
++        history.truncate(to: n)
++    }
++    /// Goes back to the end of the same picture. False if it wasn't read to its end. All states are copies, so it
++    /// doesn't matter what was read since.
++    func reusePicture(for tokens: [Int32]) -> Bool {
++        let kept = pictureTokens[place], n = kept.count
++        guard n > 0, Array(tokens.prefix(n)) == kept else { return false }
++        states.fixed?.putBack(place)
++        processedTokenCount = n
++        history.truncate(to: 0)
++        history.append(contentsOf: kept[...])
++        return true
++    }
++    /// Takes back tokens that turned out wrong. Only within the block the last run left unfinished,
++    /// which the next run starts again anyway.
++    func takeBack(to position: Int) {
++        processedTokenCount = position
++        history.truncate(to: position)
++    }
++    func remember(_ tokens: ArraySlice<Int32>) { history.append(contentsOf: tokens) }
++    /// Tokens that still fit after one new one without finishing its block.
++    var room: Int {
++        let block = verifyTileWidth ?? 1
++        return max(0, block - 2 - processedTokenCount % block)
++    }
++
+     private func rewind(to position: Int) {
+         if position == 0 {
+             processedTokenCount = 0
+diff --git a/swift/Sources/CoreAIShared/Runtime/ModelStructure.swift b/swift/Sources/CoreAIShared/Runtime/ModelStructure.swift
+index 299c9f6..2d8282f 100644
+--- a/swift/Sources/CoreAIShared/Runtime/ModelStructure.swift
++++ b/swift/Sources/CoreAIShared/Runtime/ModelStructure.swift
+@@ -215,7 +215,7 @@ public struct PreparedModel: Sendable {
+         CLILogger.log("PreparedModelAsset: Preparing \(url.lastPathComponent)")
+ 
+         // Probe structure before specializing so we can pick the right compute-unit preference.
+-        let probedStructure = probeStructure(at: url)
++        let probedStructure = url.pathExtension == "aimodelc" ? ModelStructure.chunkedStatic(batchSize: 64) : probeStructure(at: url)
+         CLILogger.log("  - Probed structure: \(probedStructure.description)")
+ 
+         let options = probedStructure.specializationOptions

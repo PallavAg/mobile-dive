@@ -35,7 +35,7 @@ struct Topic: Identifiable {
             steps: ["Turn on **Airplane Mode**.", "Wait for Mobile Dive to connect.", "Turn it **off** again."]),
         Topic(question: "Which ChatGPT plan do I need?", title: "Plans", id: "plan",
             words: "Pro and Business Premium include Skydive. Plus has a limited trial. In the EEA, the UK and Switzerland, only Business Premium does.",
-            note: "No plan? Connect OpenRouter instead and pay as you go."),
+            note: "No plan? Under More options are a free AI that runs on your iPhone, and OpenRouter."),
         Topic(question: "What gets downloaded?", title: "Downloads", id: "download",
             words: "Up to two things, once each: Apple’s control files (20.5 MB) if your iPhone needs them, and the voice for spoken replies (28 MB) if you turn that on."),
     ]
