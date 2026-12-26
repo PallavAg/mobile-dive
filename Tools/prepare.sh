@@ -11,6 +11,16 @@ rsync -a --delete iOS/App/ "$src/App/"
 rsync -a --delete iOS/Route/ "$src/Route/"
 rsync -a --delete iOS/Controls/ "$src/Controls/"
 rsync -a --delete --exclude .build --exclude .swiftpm iOS/Voice/ "$src/Voice/"
+rsync -a --delete --exclude .build --exclude .swiftpm iOS/Mind/ "$src/Mind/"
+# Apple's runner for models on the Neural Engine, with our patch.
+apple="$repo/build/SDK/coreai-models"
+if [[ ! -d "$apple" ]]; then
+    git clone -q --filter=blob:none https://github.com/apple/coreai-models.git "$apple.part"
+    git -C "$apple.part" checkout -q 4ff00ab959617bc4bf9baa88485005fd7c292396
+    git -C "$apple.part" apply "$repo/iOS/Mind/coreai-models.patch"
+    mv "$apple.part" "$apple"
+fi
+rsync -a --delete --exclude .git --exclude .build --exclude .swiftpm --exclude /python --exclude /models --exclude /skills "$apple/" "$src/CoreAIModels/"
 cp iOS/{project.yml,Flight.entitlements} "$src/"
 ln -sfn "$repo/build/SDK/WebRTC.xcframework" "$src/WebRTC.xcframework"
 rsync -a --delete "$vendor/" "$d/engine/"
@@ -21,9 +31,9 @@ sha2 = "0.10"
 ' Cargo.toml
 sed -i '' '/^idevice = { version/s/features = \[/features = ["cryptexd", "mobile_image_mounter", /' Cargo.toml
 cp "$vendor/Context/DiveFlight.lock" Cargo.lock
-cp "$repo/iOS/Native/Context.rs" "$repo/iOS/Native/Names.rs" "$repo/iOS/Native/Screen.rs" src/
+cp "$repo/iOS/Native/Context.rs" "$repo/iOS/Native/Names.rs" "$repo/iOS/Native/Screen.rs" "$repo/iOS/Native/Page.rs" src/
 cp "$repo/iOS/Native/Context.h" "$src/App/"
-printf '\n#[path="Names.rs"] mod flight_names;\n#[path="Context.rs"] mod flight_context;\n#[path="Screen.rs"] mod flight_screen;\n' >>src/lib.rs
+printf '\n#[path="Names.rs"] mod flight_names;\n#[path="Context.rs"] mod flight_context;\n#[path="Screen.rs"] mod flight_screen;\n#[path="Page.rs"] mod flight_page;\n' >>src/lib.rs
 cp "$repo/iOS/Native/Pair.rs" src/Pair.rs
 printf '\n#[path="Pair.rs"] mod flight_pair;\n' >>src/lib.rs
 cp "$repo/iOS/Native/Pair.h" "$src/App/"

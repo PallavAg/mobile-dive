@@ -13,6 +13,8 @@ The script checks the WebRTC 159 binary download against SHA-256, stages the ven
 
 For an independent fork change the three identifiers in iOS/project.yml and the matching provider in iOS/App/RecoveryTunnel.swift. Adjust the archive assertions and tests. Use your own signing team. Do not share signing keys, tokens or pairing material.
 
+The model for Local is neither in the repository nor in the app. The app downloads it from the [on-device-model-1](https://github.com/PallavAg/mobile-dive/releases/tag/on-device-model-1) release. Released parts never change, because installed apps check them. For a new model, put its files in one folder, run `Tools/pack-mind.py`, upload the parts to a new release, and change the version in `PhoneMind.swift` and the address in the script. `iOS/Mind/coreai-models.patch` holds our changes to Apple's model runner.
+
 ## Adding a failure
 
 Give it a new code in `FlightFault.swift`, a title of at most 38 characters, one or two sentences and the steps that fix it. Add the same code and title to `Docs/Troubleshooting.md`. Codes are never reused. `Tests/Flight/receipts.sh` checks both.
@@ -20,7 +22,7 @@ Give it a new code in `FlightFault.swift`, a title of at most 38 characters, one
 ## Checks
 
 - `make test` runs isolated input format, session continuity, control response, route and startup tests on macOS in about 20 seconds. Run it before every release. There is no hosted CI, because GitHub often had no free Mac and reported that as a failure.
-- `make ui` creates a disposable iOS 27.2 simulator and exports screenshots under build/TestFlight. It uses local service doubles and never signs in.
+- `make ui` splits the checks over two disposable iOS 27.2 simulators (`FLIGHT_SIMS=1` for one) and exports screenshots under build/TestFlight. It uses local service doubles and never signs in.
 - `make extended` after preparation runs the remaining asset, application name, native preparation and native connection checks. Offline host tests require a populated Cargo cache.
 - `bash Tests/Flight/run.sh --preview fault-31 fault-42` captures any failure screen by its code.
 - Debug builds can check a paired iPhone from the command line. `-selfcheck link` measures the port lookup, a silent port, a replaced connection and the full port search. `-selfcheck check` runs Check connection. `-selfcheck tap` runs the one-tap test. `-selfcheck speed` times taps, scrolls, typing, lookups on a heavy web page, and one trip to the Home Screen and back. Results are numbers in `Documents/selfcheck.json`. Release builds don’t contain this code.

@@ -19,7 +19,7 @@ struct FlightFault: Error, Equatable, Sendable {
     var label: String { "MD-\(code)" }
     /// Often gone a moment later, so setup tries again by itself first. Nothing
     /// here needs the owner, repeats an input or writes to iOS without a check.
-    var passes: Bool { [21, 22, 31, 35, 36, 37, 39, 42, 44, 45, 46, 49, 51, 60, 61, 64].contains(code) }
+    var passes: Bool { [21, 22, 31, 35, 36, 37, 39, 42, 44, 45, 46, 49, 51, 61, 64].contains(code) }
     /// Waits for something the owner does elsewhere. Coming back is the retry.
     var awaitsReturn: Bool { [38, 40, 41, 52, 61].contains(code) }
     func traced(_ text: String) -> Self {
@@ -73,6 +73,11 @@ extension FlightFault {
         message: "Another VPN or a VPN rule may be holding the connection.",
         steps: ["Open **Settings › General › VPN & Device Management** and disconnect other VPNs.",
                 "Turn off **Connect On Demand** for any VPN that keeps coming back.",
+                "Tap **Try again**."])
+    /// The same without any network, where another VPN is hardly the reason.
+    static let vpnOffline = Self(code: 21, title: "The local VPN didn’t start",
+        message: "This iPhone is offline, and iOS didn’t open the local connection.",
+        steps: ["Join a Wi-Fi network. It doesn’t need internet access.",
                 "Tap **Try again**."])
     static let vpnLost = Self(code: 22, title: "The local VPN stopped",
         message: "Something turned it off, usually another VPN reconnecting.",
@@ -187,11 +192,10 @@ extension FlightFault {
         steps: ["Tap **Try again** and keep Mobile Dive open. Finished downloads are kept."], fix: .prepare)
 
     // MARK: 60–69 Screen and input
-    static let foreground = Self(code: 60, title: "iOS isn’t sharing screen state",
-        message: "iOS didn’t say which app is in front. Only one device can ask at a time.",
-        steps: ["Unplug this iPhone from your Mac, or close Xcode and Accessibility Inspector there.",
-                "Close other apps that control this iPhone.",
-                "If it still happens, restart your iPhone."])
+    static let foreground = Self(code: 60, title: "Your iPhone needs a restart",
+        message: "A part of iOS stopped answering, so Mobile Dive can’t see which app is in front.",
+        steps: ["Restart your iPhone, unlock it and tap **Try again**.",
+                "Still there? Close Xcode and Accessibility Inspector on your Mac, and other apps that control this iPhone."])
     static let panelOpen = Self(code: 61, title: "Come back to Mobile Dive",
         message: "A system panel stayed open, so setup stopped.",
         steps: ["Close the panel, stay in Mobile Dive and tap **Try again**."])

@@ -26,10 +26,12 @@ enum ScreenPatch {
         return drawn ? values : nil
     }
 
-    /// The screen in 48 by 96 grays, without the status bar.
+    /// The screen in 48 by 96 grays, without the status bar and the Dynamic
+    /// Island, which shows what this call does. On its side, that is at one end.
     static func outline(_ image: CGImage) -> [UInt8] {
         let top = image.height * 7 / 100
-        guard let part = image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: image.height - top)) else { return [] }
+        let ends = image.width > image.height ? image.width * 7 / 100 : 0
+        guard let part = image.cropping(to: CGRect(x: ends, y: top, width: image.width - 2 * ends, height: image.height - top)) else { return [] }
         var values = [UInt8](repeating: 0, count: 48 * 96)
         let drawn = values.withUnsafeMutableBytes { bytes -> Bool in
             guard let context = CGContext(data: bytes.baseAddress, width: 48, height: 96, bitsPerComponent: 8, bytesPerRow: 48,

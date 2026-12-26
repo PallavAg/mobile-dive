@@ -9,7 +9,7 @@ swiftfile="$work/Start.swift"
 cat >"$swiftfile" <<'SWIFT'
 import Foundation
 import CoreGraphics
-enum Scenario:CaseIterable { case staleFront, signedOut, unpaired, micDenied, locked, routeFails, departed, refused, unknownContext, wrongApp, good, changing, stillBlocked, delayed, stale, rejectedPair, failureAfterVerify, goodCheck, routeLost, cancelBeforeRetry, lostAfterRestore, missing, staleImage, ambiguousImage, approved, preinstalled, unknownAfter, changedLater, ticketDenied, cancelledDownload, authMissing, installFailure, noSecondWrite, wrongAppAfter, wifiRequired, assetsFailed, cancelAfterTicket, otherInstall, inventoryFail, devOff, lostReply, refusedWrite, lateService, invisibleImage, developerOff, silentPort, movedPort, stalledOnce, cellularCheck, readerStalled }
+enum Scenario:CaseIterable { case staleFront, signedOut, unpaired, micDenied, locked, routeFails, departed, refused, unknownContext, wrongApp, good, changing, stillBlocked, delayed, stale, rejectedPair, failureAfterVerify, goodCheck, routeLost, cancelBeforeRetry, lostAfterRestore, missing, staleImage, ambiguousImage, approved, preinstalled, unknownAfter, changedLater, ticketDenied, cancelledDownload, authMissing, installFailure, noSecondWrite, wrongAppAfter, wifiRequired, assetsFailed, cancelAfterTicket, otherInstall, inventoryFail, devOff, lostReply, refusedWrite, lateService, invisibleImage, developerOff, silentPort, movedPort, stalledOnce, cellularCheck, readerStalled, helperHangs }
 @MainActor var scenario=Scenario.good
 @MainActor var trace:[String]=[]
 enum State { case active, inactive, foregroundActive, idle, waking, denied, ok }
@@ -139,20 +139,23 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
     }
     func current(budget:Int)async->FlightScene? {
         trace.append("context")
-        if [.unknownContext,.readerStalled].contains(scenario) || (scenario == .lostAfterRestore && trace.filter{$0=="context"}.count>1) {return nil}
+        if [.unknownContext,.readerStalled,.helperHangs].contains(scenario) || (scenario == .lostAfterRestore && trace.filter{$0=="context"}.count>1) {return nil}
         return front()
     }
+    /// iOS's helper answers nobody until a new one runs.
+    func heal()async->Bool {trace.append("heal");return true}
     static var reopened=0
     func reopenContext()async->FlightScene? {
         trace.append("reopen");Self.reopened+=1
         // iOS held on to an old answer, and lets go of it on the second try.
         if scenario == .staleFront {return FlightScene(valid:true,pid:Self.reopened<2 ? 77:ProcessInfo.processInfo.processIdentifier)}
-        return [.readerStalled,.wrongApp,.wrongAppAfter].contains(scenario) ? front():nil
+        return [.readerStalled,.wrongApp,.wrongAppAfter].contains(scenario) || scenario == .helperHangs && trace.contains("heal") && Self.reopened>3 ? front():nil
     }
     private func front()->FlightScene {
         FlightScene(valid:true,pid:[.wrongApp,.wrongAppAfter,.staleFront].contains(scenario) ? 77:ProcessInfo.processInfo.processIdentifier)
     }
 }
+@MainActor enum PhoneMind {enum shared {static let again:Date?=nil}}
 @MainActor class RecoveryTunnel {
     func close()async->Bool {trace.append("route-off");return true}
     var connected:Bool {scenario != .routeLost}
@@ -227,8 +230,8 @@ cat >> "$swiftfile" <<'SWIFT'
             precondition(c.needsPairing == (s == .rejectedPair))
             // Setup tries again by itself for what often passes, never for
             // what needs the owner, and not after it was cancelled.
-            let again:Set<Scenario>=[.refused,.stillBlocked,.failureAfterVerify,.routeFails,.routeLost,.unknownContext,.lostAfterRestore]
-            let never:Set<Scenario>=[.rejectedPair,.wifiRequired,.ticketDenied,.departed,.cancelBeforeRetry,.cancelledDownload,.developerOff,.stale,.good,.goodCheck,.locked,.signedOut,.unpaired,.micDenied]
+            let again:Set<Scenario>=[.refused,.stillBlocked,.failureAfterVerify,.routeFails,.routeLost]
+            let never:Set<Scenario>=[.unknownContext,.lostAfterRestore,.helperHangs,.rejectedPair,.wifiRequired,.ticketDenied,.departed,.cancelBeforeRetry,.cancelledDownload,.developerOff,.stale,.good,.goodCheck,.locked,.signedOut,.unpaired,.micDenied]
             if again.contains(s) {precondition(c.follow == .retry && c.tries==1,"\(s) \(String(describing:c.follow))")}
             if never.contains(s) {precondition(c.follow == nil && c.tries==0,"\(s) \(String(describing:c.follow))")}
             if let url=FlightAssets.downloaded {
@@ -278,6 +281,8 @@ cat >> "$swiftfile" <<'SWIFT'
                 precondition(trace == ["opening","pairing","route","open","driver-off","route-off","route","open","connected","context","present"])
             } else if s == .readerStalled {
                 precondition(trace == ["opening","pairing","route","open","connected","context","reopen","present"])
+            } else if s == .helperHangs {
+                precondition(trace.suffix(7) == ["context","reopen","heal","reopen","reopen","reopen","present"] && c.link?.stages.contains("helper-restarted")==true)
             } else if s == .staleFront {
                 precondition(trace.suffix(4) == ["context","reopen","reopen","present"] && c.stranger==nil && c.link?.stages.last=="picker")
                 precondition(c.link?.stages.contains("front")==true)
@@ -307,7 +312,7 @@ cat >> "$swiftfile" <<'SWIFT'
                 case .lostAfterRestore:precondition(trace.last=="context-unavailable" && trace.filter{$0=="context"}.count==2 && trace.contains("reopen"))
                 case .goodCheck:precondition(trace.last=="check-passed" && c.checked)
                 case .routeFails: precondition(trace.last=="connection-failed" && c.fault==FlightFault.vpnStart && !trace.contains("open"))
-                case .unknownContext: precondition(trace.last=="context-unavailable" && c.fault==FlightFault.foreground)
+                case .unknownContext: precondition(trace.last=="context-unavailable" && trace.filter{$0=="heal"}.count==1 && trace.filter{$0=="reopen"}.count==5 && c.fault==FlightFault.foreground)
                 case .departed: precondition(trace.last=="stop")
                 default: fatalError()
                 }

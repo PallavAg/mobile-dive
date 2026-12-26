@@ -24,7 +24,7 @@ struct LiveView: View {
     @State private var micDenied = AVAudioApplication.shared.recordPermission == .denied
 
     private enum Panel: Identifiable {
-        case settings, help, router
+        case settings, help, options, router, mind
         var id: Self { self }
     }
 
@@ -71,7 +71,37 @@ struct LiveView: View {
         String(format: "%d:%02d", model.activeSeconds / 60, model.activeSeconds % 60)
     }
 
+    // In three parts, so that the compiler names a mistake instead of giving up.
     var body: some View {
+        following
+            .onChange(of: CallRequest.shared.asked != nil && scene == .active, initial: true) { _, waiting in
+                if waiting, let action = CallRequest.shared.take() { Task { await pressed(action) } }
+            }
+            .onChange(of: PhoneMind.shared.state) { model.mindChanged() }
+            .onChange(of: model.supportStep) { _, step in
+                if step == .offer { completedSetup = false }
+            }
+            .onChange(of: scene) { _, phase in
+                if phase == .active { micDenied = AVAudioApplication.shared.recordPermission == .denied }
+                // Loading takes up to 18 seconds, so it begins before the call does.
+                if model.brain == .phone, idle {
+                    if phase == .active { PhoneMind.shared.wake() } else if phase == .background { PhoneMind.shared.sleep() }
+                }
+            }
+            .onChange(of: model.account.browserURL) { _, url in
+                page = url.map { AuthorizationPage(url: $0) }
+            }
+            .sheet(
+                item: $page,
+                onDismiss: {
+                    if model.account.browserURL != nil { model.cancelSignIn() }
+                }
+            ) { login in
+                LoginSheet(url: login.url).ignoresSafeArea()
+            }
+    }
+
+    private var home: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 header.padding(.leading, 22).padding(.trailing, 12).padding(.top, 6)
@@ -82,8 +112,9 @@ struct LiveView: View {
                             pendingCheck = false
                             model.dismissError()
                             completedSetup = true
-                        }, test: { showTest = true }, router: { sheet = .router })
+                        }, test: { showTest = true }, router: { sheet = .router }, more: { sheet = .options })
                 } else {
+                    if idle, !interrupted { MakerPills().padding(.horizontal, 22).padding(.top, 8) }
                     // Without the room, the same page scrolls.
                     ViewThatFits(in: .vertical) {
                         stage(airy: true)
@@ -120,74 +151,67 @@ struct LiveView: View {
                 switch panel {
                 case .settings:
                     SettingsPage(
-                        paired: setup.paired, signedIn: model.signedIn, canSignIn: setup.paired && (model.readyForLogin || model.brain.routed),
+                        paired: setup.paired, signedIn: model.signedIn, canSignIn: setup.paired && (model.readyForLogin || model.brain.own),
                         brain: model.brain, use: model.use,
                         go: { step in
                             afterSheet = step
                             sheet = nil
                         }, signOut: model.signOut, close: { sheet = nil })
                 case .help: HelpPage { sheet = nil }
-                case .router:
-                    RouterPage(connect: {
-                        afterSheet = .router
+                case .mind: OnPhonePage { sheet = nil }
+                case .options:
+                    MoreOptions(local: {
+                        model.use(.phone)
                         sheet = nil
-                    }, paste: { key in
-                        let trouble = await model.connect(key: key)
-                        if trouble == nil { sheet = nil }
-                        return trouble
-                    }, close: { sheet = nil })
+                    }, connect: connectRouter, paste: pasteKey, close: { sheet = nil })
+                case .router: RouterPage(connect: connectRouter, paste: pasteKey, close: { sheet = nil })
                 }
             }
         }
-        .onChange(of: setup.paired) { _, paired in
-            model.pairingChanged()
-            pendingCheck = paired
-            completedSetup = false
-        }
-        .onAppear {
-            // Setup often ends in a restart. Pick it up where it stopped.
-            if setup.paired && !completedSetup { pendingCheck = true }
-        }
-        .onChange(of: setup.pairingRevision) { _, _ in
-            // A successful replacement keeps paired == true. It must still
-            // invalidate the previous session and verify the new trust.
-            model.pairingChanged()
-            completedSetup = false
-            pendingCheck = true
-        }
-        .onChange(of: model.needsPairing) { _, needed in
-            if needed { completedSetup = false }
-        }
-        .task(id: pendingCheck && scene == .active && idle && sheet == nil && !showTest) {
-            guard pendingCheck, setup.paired, scene == .active, idle, sheet == nil, !showTest else { return }
-            // Returning from Settings can produce more than one activation.
-            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-            guard pendingCheck, setup.paired, scene == .active, idle, sheet == nil, !showTest,
-                UIApplication.shared.isProtectedDataAvailable
-            else { return }
-            pendingCheck = false
-            model.checkConnection()
-        }
-        .onChange(of: CallRequest.shared.asked != nil && scene == .active, initial: true) { _, waiting in
-            if waiting, let action = CallRequest.shared.take() { Task { await pressed(action) } }
-        }
-        .onChange(of: model.supportStep) { _, step in
-            if step == .offer { completedSetup = false }
-        }
-        .onChange(of: scene) { _, phase in
-            if phase == .active { micDenied = AVAudioApplication.shared.recordPermission == .denied }
-        }
-        .onChange(of: model.account.browserURL) { _, url in
-            page = url.map { AuthorizationPage(url: $0) }
-        }
-        .sheet(
-            item: $page,
-            onDismiss: {
-                if model.account.browserURL != nil { model.cancelSignIn() }
+    }
+
+    private func connectRouter() {
+        afterSheet = .router
+        sheet = nil
+    }
+    private func pasteKey(_ key: String) async -> String? {
+        let trouble = await model.connect(key: key)
+        if trouble == nil { sheet = nil }
+        return trouble
+    }
+
+    /// The pairing and the check after it.
+    private var following: some View {
+        home
+            .onChange(of: setup.paired) { _, paired in
+                model.pairingChanged()
+                pendingCheck = paired
+                completedSetup = false
             }
-        ) { login in
-            LoginSheet(url: login.url).ignoresSafeArea()
-        }
+            .onAppear {
+                // Setup often ends in a restart. Pick it up where it stopped.
+                if setup.paired && !completedSetup { pendingCheck = true }
+            }
+            .onChange(of: setup.pairingRevision) { _, _ in
+                // A successful replacement keeps paired == true. It must still
+                // invalidate the previous session and verify the new trust.
+                model.pairingChanged()
+                completedSetup = false
+                pendingCheck = true
+            }
+            .onChange(of: model.needsPairing) { _, needed in
+                if needed { completedSetup = false }
+            }
+            .task(id: pendingCheck && scene == .active && idle && sheet == nil && !showTest) {
+                guard pendingCheck, setup.paired, scene == .active, idle, sheet == nil, !showTest else { return }
+                // Returning from Settings can produce more than one activation.
+                do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                guard pendingCheck, setup.paired, scene == .active, idle, sheet == nil, !showTest,
+                    UIApplication.shared.isProtectedDataAvailable
+                else { return }
+                pendingCheck = false
+                model.checkConnection()
+            }
     }
 
     private var header: some View {
@@ -206,6 +230,8 @@ struct LiveView: View {
                 .padding(.trailing, 10).accessibilityElement(children: .combine).accessibilityLabel("Call time \(elapsed)")
             }
             if idle {
+                ShareLink(item: Maker.site) { Image(systemName: "square.and.arrow.up") }
+                    .buttonStyle(FlightIconButton()).accessibilityLabel("Share Mobile Dive").accessibilityIdentifier("flight.share")
                 tool("Help", "questionmark", id: "flight.help") { sheet = .help }
                 tool("Settings", "gearshape", id: "flight.settings") { sheet = .settings }
                 if canSkip {
@@ -300,7 +326,6 @@ struct LiveView: View {
         VStack(alignment: .leading, spacing: 14) {
             if let answer {
                 spoken(answer).accessibilityAction(named: "Clear answer", reset).accessibilityIdentifier("flight.answer")
-                MakerLinks()
             } else if let ask = model.ask, live {
                 FlightTitle(title: headline)
                 Text(verbatim: ask.text).font(.title3).lineSpacing(3).privacySensitive()
@@ -380,12 +405,12 @@ struct LiveView: View {
         } else if interrupted, let fault = model.fault, fault.fix == .pair {
             primary("Pair again", id: "repair", perform: setup.pair)
         } else if !model.signedIn {
-            primary("Connect \(model.brain.account)", id: "connect") { model.signIn() }
+            primary(model.brain.missing, id: "connect") { if model.brain == .phone { sheet = .mind } else { model.signIn() } }
         } else if micDenied {
             primary("Open Settings", id: "microphone", perform: AppSettings.open)
         } else {
             HStack(spacing: 10) {
-                primary(interrupted ? "Try again" : model.brain.routed ? "Start talking" : "Start Skydive", id: "start", perform: model.start)
+                primary(interrupted ? "Try again" : model.brain.own ? "Start talking" : "Start Skydive", id: "start", perform: model.start)
                 if !interrupted { SpeakButton() }
             }
         }
@@ -395,10 +420,17 @@ struct LiveView: View {
     }
     @ViewBuilder private var disclosure: some View {
         if settled {
-            Text(voiceNote ?? (model.brain.routed ? "\(RouterSetup.saved.hands.maker) gets your screen and ElevenLabs your voice during a call."
-                : "OpenAI sees your screen and hears you during a call."))
+            Text(voiceNote ?? who)
                 .font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(2).multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .center)
                 .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .center)
+        }
+    }
+    /// Who gets the screen and the voice.
+    private var who: String {
+        switch model.brain {
+        case .skydive: "OpenAI sees your screen and hears you during a call."
+        case .mix: "\(RouterSetup.saved.hands.maker) gets your screen and ElevenLabs your voice during a call."
+        case .phone: "Your screen and voice stay on this iPhone."
         }
     }
     /// Only while the voice for spoken replies is on its way.
@@ -431,7 +463,8 @@ struct LiveView: View {
             idle, !showTest, page == nil
         else { return }
         switch action {
-        case .signIn: if model.brain.routed { sheet = .router } else { model.signIn() }
+        // With the check done, the guide itself gets the AI ready.
+        case .signIn: if model.brain == .phone { if !model.readyForLogin { sheet = .mind } } else if model.brain.routed { sheet = .router } else { model.signIn() }
         case .router: model.signIn(.mix)
         case .pair: setup.pair()
         case .guide:
@@ -483,17 +516,31 @@ private struct SpeakButton: View {
     }
 }
 
-/// Quiet, and only after a call.
-private struct MakerLinks: View {
+/// Whoever likes it finds its maker here. Hidden during a call and beside a problem.
+private struct MakerPills: View {
     var body: some View {
-        HStack(spacing: 20) {
-            Link("Follow @pallavmac", destination: Maker.x).accessibilityIdentifier("flight.x")
-            Link("Buy me a coffee", destination: Maker.coffee).accessibilityIdentifier("flight.coffee")
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { pills }
+            VStack(alignment: .leading, spacing: 0) { pills }
         }
-        .font(.subheadline.weight(.medium)).foregroundStyle(FlightPalette.detail).frame(minHeight: 44)
+        .frame(maxWidth: .infinity, alignment: .leading).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+    @ViewBuilder private var pills: some View {
+        Link(destination: Maker.x) { pill("Follow me on X") { Image(.xLogo).resizable().frame(width: 12, height: 12) } }.accessibilityIdentifier("flight.x")
+        Link(destination: Maker.coffee) { pill("Buy me a coffee") { Image(systemName: "cup.and.saucer.fill").font(.system(size: 13)) } }.accessibilityIdentifier("flight.coffee")
+    }
+    private func pill(_ words: LocalizedStringKey, @ViewBuilder icon: () -> some View) -> some View {
+        HStack(spacing: 7) {
+            icon().accessibilityHidden(true)
+            Text(words).font(.subheadline.weight(.medium)).lineLimit(1)
+        }
+        .foregroundStyle(FlightPalette.ink)
+        .padding(.horizontal, 14).frame(minHeight: 34).background(FlightPalette.soft, in: Capsule())
+        .frame(minHeight: 44).contentShape(Rectangle())
     }
 }
 enum Maker {
     static let x = URL(string: "https://x.com/pallavmac")!
     static let coffee = URL(string: "https://buymeacoffee.com/pallavag")!
+    static let site = URL(string: "https://skydiveios.com")!
 }

@@ -14,5 +14,5 @@ trap 'rm -r "$work"' EXIT
  sed -n '/^    private static func streamDiagnostic(/,/^    }$/p; /^    private struct Shape {/,/^    }$/p; /^    private func screen(/,/^    }$/p' iOS/App/Capture.swift | sed 's/^    private /    /'
  echo '}'
 } > "$work/Screens.swift"
-swiftc -swift-version 5 -parse-as-library iOS/App/{LaunchName,Channel,ScreenFrame,ScreenPose,SkydiveRenderer,PilotAction}.swift "$work/Screens.swift" -o "$work/check"
+swiftc -swift-version 5 -parse-as-library iOS/App/{LaunchName,OwnerWords,Direct,PhoneMove,PhoneSetting,TypingLayout,FlightPolicy,Channel,ScreenFrame,ScreenPose,SkydiveRenderer,PilotAction}.swift "$work/Screens.swift" -o "$work/check"
 "$work/check"

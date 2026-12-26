@@ -40,6 +40,13 @@ pub mod attr {
         AUTOMATION_TYPE as i64, TRAITS as i64,
     ];
 
+    /// Mobile Dive: what a control is called and where to touch it. Never what
+    /// is written in a field.
+    pub const NAMES: [i64; 6] = [
+        CHILDREN as i64, NAVIGATION_ORDER as i64, FRAME as i64,
+        LABEL as i64, TRAITS as i64, ACTIVATION_POINT as i64,
+    ];
+
     /// Detect the presence of overlays without requesting notification text.
     pub const OVERLAY: [i64; 4] = [
         CHILDREN as i64, NAVIGATION_ORDER as i64, AUTOMATION_TYPE as i64,
@@ -53,6 +60,8 @@ pub mod trait_bit {
     pub const LINK: u64 = 1 << 1;
     pub const IMAGE: u64 = 1 << 2;
     pub const KEYBOARD_KEY: u64 = 1 << 5;
+    /// Open or picked already
+    pub const SELECTED: u64 = 1 << 3;
     pub const STATIC_TEXT: u64 = 1 << 6;
     pub const SEARCH_FIELD: u64 = 1 << 10;
     pub const ADJUSTABLE: u64 = 1 << 12;
@@ -63,6 +72,10 @@ pub mod trait_bit {
     pub const STATUS_BAR: u64 = 1 << 23;
     /// A view showing another process's elements, which come right after it with frames relative to it
     pub const REMOTE_HOST: u64 = 1 << 34;
+    /// The button to the page before. It has that page's name
+    pub const BACK: u64 = 1 << 27;
+    /// Opens more, like the menu button of a web page
+    pub const EXPANDS: u64 = 1 << 40;
     pub const SWITCH: u64 = 1 << 53;
 }
 

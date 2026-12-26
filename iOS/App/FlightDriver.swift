@@ -8,13 +8,14 @@ final class AppNames:@unchecked Sendable {
 }
 
 /// Inputs run one at a time. Foreground lookups and app names have queues of
-/// their own, so a slow answer never holds up a tap. Close waits for all three.
+/// their own, so a slow answer never holds up a tap. Close waits for all of them.
 /// Revocation uses the native cancellation flag so a pending gesture can
 /// release its contact.
 final class FlightDriver:@unchecked Sendable {
     private let work=DispatchQueue(label:"Mobile Dive • paired device",qos:.userInitiated)
     private let looks=DispatchQueue(label:"Mobile Dive • foreground",qos:.userInitiated)
     private let labels=DispatchQueue(label:"Mobile Dive • app names",qos:.userInitiated)
+    private let report=DispatchQueue(label:"Mobile Dive • report",qos:.utility)
     let names:AppNames
     init(names:AppNames=AppNames()){self.names=names}
     private let link=TestRun()
@@ -122,6 +123,7 @@ final class FlightDriver:@unchecked Sendable {
     func close()async {
         stop()
         await run(on:labels) {}
+        await run(on:report) {}
         await run(on:looks) { [self] in
             if let context {flight_context_free(context);self.context=nil}
         }
@@ -163,6 +165,23 @@ final class FlightDriver:@unchecked Sendable {
             return read(1800)
         }
     }
+    /// iOS's helper hangs. A new one answers within a second.
+    func heal() async -> Bool {
+        await run(on:looks) { [self] in
+            guard !stopped,context != nil,let device=link.device else {return false}
+            let ended=flight_context_heal(device)
+            resetReader()
+            return ended
+        }
+    }
+    /// The names of the controls in front. Only the AI on this phone asks.
+    func controls()async ->ControlNames? {
+        await run(on:looks) { [self] in
+            guard !stopped,let context,let device=link.device,let raw=flight_context_names(context,device,1400) else {return nil}
+            defer {rr_string_free(raw)}
+            return try? JSONDecoder().decode(ControlNames.self,from:Data(String(cString:raw).utf8))
+        }
+    }
     func current(budget:UInt32=950)async ->FlightScene? {
         await run(on:looks) {[self] in read(budget)}
     }
@@ -174,6 +193,14 @@ final class FlightDriver:@unchecked Sendable {
             defer {rr_string_free(found)}
             guard let id=String(validatingCString:found),!id.isEmpty,!stopped else {return nil}
             return id
+        }
+    }
+    /// The app a process belongs to, for the report of the AI on this phone.
+    func name(of pid:Int32)async->String? {
+        await run(on:report) {[self] in
+            guard !stopped,pid>0,let device=link.device,let said=flight_front_name(names.list,device,pid) else {return nil}
+            defer {rr_string_free(said)}
+            return String(validatingCString:said)
         }
     }
     enum Delivery {case sent, changed, uncertain}
@@ -209,6 +236,7 @@ final class FlightDriver:@unchecked Sendable {
             case .open:
                 guard let app else {return .changed}
                 p=rr_device_activate(d,app)
+            case let .page(address):p=flight_open_page(d,address)
             case let .tap(x,y):
                 let at=spot(CGPoint(x:x,y:y))
                 p=rr_device_tap(d,at.x,at.y)

@@ -1,7 +1,7 @@
 <p align="center"><img src="Website/public/cloud.png" alt="" width="86"></p>
 <h1 align="center">Mobile Dive</h1>
 <p align="center">Talk to Skydive and watch it tap, swipe, type and switch apps on your iPhone.</p>
-<p align="center"><a href="https://mobile-dive.web.app/">Website</a> · <a href="https://testflight.apple.com/join/v1aUvTQM">TestFlight</a> · <a href="https://mobile-dive.web.app/#setup">Setup</a> · <a href="Docs/Development.md">Build from source</a></p>
+<p align="center"><a href="https://skydiveios.com/">Website</a> · <a href="https://testflight.apple.com/join/v1aUvTQM">TestFlight</a> · <a href="https://skydiveios.com/#setup">Setup</a> · <a href="Docs/Development.md">Build from source</a></p>
 
 <p align="center"><img width="86%" src="Website/public/hero.webp" alt="Three iPhones during a call: a message being sent, Mobile Dive listening and a saved trip"></p>
 
@@ -9,11 +9,11 @@
 
 ## First call
 
-<img src="Docs/Images/setup.webp" alt="Setup in five pages: start, approve in Settings, prepare, connect ChatGPT, done">
+<img src="Docs/Images/setup.webp" alt="Setup in five pages: start, approve in Settings, prepare, sign in with ChatGPT, done">
 
 1. Start on trusted Wi-Fi with an unlocked iPhone on iOS 27 or later. Tap **Pair this iPhone**, allow Local Network and approve Mobile Dive in Settings → Privacy & Security → Developer Mode. Restart if prompted. [No Developer Mode?](Docs/Troubleshooting.md#no-developer-mode)
 2. Tap **Check connection**. Approve the temporary VPN. If iOS needs Apple’s control files, Mobile Dive downloads 20.5 MB, sends Apple device details to approve them and installs them by itself. Setup tries again on its own when something is only briefly in the way. Use **Test one tap** before signing in.
-3. **Connect ChatGPT** using an account with Skydive access. This is an independent, experimental integration. The sign-in may appear as Codex. Only continue if you recognize and accept the request.
+3. Tap **Sign in with ChatGPT** and use an account with Skydive access. This is an independent, experimental integration. The sign-in may appear as Codex. Only continue if you recognize and accept the request.
 4. Tap **Start Skydive**, enable the microphone, choose **Share Entire Screen** and dismiss the panel. At Home, say “Open Calculator and multiply 47 by 29.” Then try “Now add ten.” Look for 1,363 and then 1,373.
 5. Answer Skydive’s questions by voice, by replying to its notification or in Mobile Dive. Asking for something covers sending, posting or deleting what you named. It should still ask before paying, and only you can allow that.
 6. Stop with the sharing indicator or return to Mobile Dive and tap **Stop Skydive**. Opening Mobile Dive doesn’t end the call.
@@ -22,9 +22,19 @@ To start without leaving your app, open Control Center, tap **+ → Add a Contro
 
 <img src="Docs/Images/calls.webp" alt="A call in five pages: ready, share your screen, listening, a question, a permission">
 
-**OpenAI receives the shared display, including notifications, and your voice.** Calls use your Skydive allowance. Stay present, supervise actions and stop before opening anything sensitive. [Privacy](https://mobile-dive.web.app/privacy) · [Security](SECURITY.md)
+**OpenAI receives the shared display, including notifications, and your voice.** Calls use your Skydive allowance. Stay present, supervise actions and stop before opening anything sensitive. [Privacy](https://skydiveios.com/privacy) · [Security](SECURITY.md)
 
-**Without a ChatGPT plan** (experimental), tap **Use OpenRouter instead** and pick your own models under Settings → Your AI. ElevenLabs then hears you, and the maker of your model sees the screen while it works. You pay OpenRouter for what you use.
+### Without a ChatGPT plan
+
+Tap **More options** during setup, or change it later under Settings → Your AI. Both are experimental.
+
+| | Accuracy | Speed | Cost | Sees your screen |
+|---|---|---|---|---|
+| **ChatGPT** (Skydive) | Best | Fastest | Your ChatGPT plan | OpenAI |
+| **OpenRouter** | Good, depends on the model | 1 to 3 seconds a step | Pay for what you use | The model’s maker. ElevenLabs hears you |
+| **Local** | Simple requests | About a second for a named button, 2 to 4 otherwise | Free | Nobody. It stays on your iPhone |
+
+**Local** runs Microsoft’s Sico-GUI 4B on the Neural Engine. It needs an iPhone with 8 GB of memory, a 2.6 GB download and a one-time setup of 10 to 40 minutes. It opens apps, changes settings, taps what you name and answers questions about the screen. It gets lost in long tasks and on long web pages. It was tested on an iPhone 17 Pro and an iPhone 18 Pro. **It isn’t in the public TestFlight beta yet**, so for now you [build it from source](Docs/Development.md).
 
 ### When something goes wrong
 

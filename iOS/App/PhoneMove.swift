@@ -74,6 +74,7 @@ enum PhoneMove: Equatable {
             return .gestures(steps + (send ? [.enter] : []))
         case "open_app":
             let app = text("name")
+            if let page = WebPlace.address(app) { return .gestures([.page(page)]) }
             guard LaunchName.valid(app) else { return .refused("Give the app's name as it is on the Home Screen.") }
             return .gestures([.open(app)])
         case "press":
@@ -113,24 +114,34 @@ enum PhoneMove: Equatable {
     }
 
     /// Whole sentences that mean exactly one step, in English.
-    static func instant(_ words: String) -> Gesture? {
-        var plain = words.lowercased().filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "&" }
+    static func instant(_ words: String) -> [Gesture]? {
+        if let page = WebPlace.asked(words) { return [.page(page)] }
+        let bare = OwnerWords.bare(words)
+        var plain = bare.lowercased().filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "&" }
             .split(separator: " ").joined(separator: " ")
-        for extra in ["please ", "okay ", "ok ", "hey ", "can you ", "could you ", "now "] where plain.hasPrefix(extra) { plain.removeFirst(extra.count) }
         for extra in [" please", " now", " app", " for me"] where plain.hasSuffix(extra) { plain.removeLast(extra.count) }
         switch plain {
-        case "go home", "go to the home screen", "go to home screen": return .home
-        case "go back", "back": return .drag(0.004, 0.5, 0.72, 0.5, 0.2)
-        case "scroll down": return .drag(0.5, 0.72, 0.5, 0.28, 0.16)
-        case "scroll up": return .drag(0.5, 0.28, 0.5, 0.72, 0.16)
+        case "go home", "go to the home screen", "go to home screen": return [.home]
+        case "go back", "back": return [.drag(0.004, 0.5, 0.72, 0.5, 0.2)]
+        case "scroll down": return [.drag(0.5, 0.72, 0.5, 0.28, 0.16)]
+        case "scroll up": return [.drag(0.5, 0.28, 0.5, 0.72, 0.16)]
+        case "press enter", "press return", "hit enter", "hit return": return [.enter]
         default: break
+        }
+        if plain.hasPrefix("type ") {
+            // Only the words themselves. "Type it in the search field" is a longer request.
+            var text = bare.dropFirst(5).trimmingCharacters(in: CharacterSet(charactersIn: " \"“”:,"))
+            if let last = text.last, ".?!".contains(last) { text.removeLast() }
+            let said = OwnerWords.plain(text)
+            guard (1...6).contains(said.count), !said.contains(where: { ["and", "then", "in", "into", "to", "on", "the", "my", "a", "an", "it", "that", "this", "something", "for", "here"].contains($0) }) else { return nil }
+            return typing(text)
         }
         for verb in ["open the ", "open ", "launch ", "switch to "] where plain.hasPrefix(verb) {
             let name = String(plain.dropFirst(verb.count))
             // More than a name is a longer request. The phone checks that it exists.
             guard name.split(separator: " ").count <= 3, LaunchName.valid(name),
                   !name.split(separator: " ").contains(where: { ["and", "then", "in", "on", "to", "my", "a", "with", "from"].contains($0) }) else { return nil }
-            return .open(name)
+            return [.open(name)]
         }
         return nil
     }
@@ -138,8 +149,8 @@ enum PhoneMove: Equatable {
     /// The app a request begins with, once its name is complete: "Open Notes
     /// and write…" or "In Maps, how long…". English only.
     static func opening(_ words: String) -> String? {
-        var rest = (words.lowercased() + " ")[...]
-        for extra in ["please ", "okay ", "okay, ", "ok ", "hey ", "can you ", "could you "] where rest.hasPrefix(extra) { rest = rest.dropFirst(extra.count) }
+        if let more = words.range(of: WebPlace.more, options: [.regularExpression, .caseInsensitive]), let page = WebPlace.asked(String(words[..<more.lowerBound])) { return page }
+        var rest = (OwnerWords.bare(words).lowercased() + " ")[...]
         let ends: [String]
         if let verb = ["open up ", "open ", "launch ", "switch to ", "go to "].first(where: { rest.hasPrefix($0) }) {
             rest = rest.dropFirst(verb.count)

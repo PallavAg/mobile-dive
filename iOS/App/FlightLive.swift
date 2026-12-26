@@ -86,6 +86,7 @@ import AVFAudio
     private var tapped=0.0
     private var recovery=ControlRecovery()
     private var recoveryCount=0
+    private var healedAt=0.0
     private var retiredReads=[String:Int]()
     private var frames=0, rejected=0, taps=0, switches=0
     private var latencies=[Int]()
@@ -93,13 +94,27 @@ import AVFAudio
     private var app:UIApplication {UIApplication.shared}
     /// Who runs the phone. Changed between calls only.
     @Published private(set) var brain=Brain.chosen
-    private var connected:Bool {brain.routed ? RouterVault.saved : account.signedIn}
+    private var connected:Bool {
+        switch brain {
+        case .skydive:account.signedIn
+        case .mix:RouterVault.saved
+        case .phone:PhoneMind.shared.state == .ready
+        }
+    }
+    /// The AI on this iPhone became ready, or stopped being it.
+    func mindChanged(){if phase == .idle,!signingIn {signedIn=connected}}
     func use(_ next:Brain){
         guard phase == .idle,!signingIn,next != brain else {return}
         Brain.chosen=next;brain=next;signedIn=connected;lastAnswer=nil;dismissError()
     }
     private func dial()->any PhoneCall {
-        brain.routed ? RouterCall(setup:.saved) : PhoneSession()
+        switch brain {
+        case .skydive:return PhoneSession()
+        case .mix:return RouterCall(setup:.saved)
+        case .phone:
+            MindLog.began("\(FlightReport.heading(nil)) · \(FlightReport.device) · \(PhoneMind.shared.facts) · \(MindLog.vitals())")
+            return RouterCall(here:.shared)
+        }
     }
     private var knownPhase="idle"
     init(){
@@ -177,7 +192,7 @@ import AVFAudio
         guard phase == .idle,!signingIn else {return}
         let before=brain
         if let next {use(next)}
-        guard !signedIn else {return}
+        guard !signedIn,brain != .phone else {return}
         signingIn=true;dismissError()
         auth=Task{
             defer {signingIn=false;signedIn=connected;auth=nil}
@@ -199,14 +214,17 @@ import AVFAudio
         return nil
     }
     func signOut(){
-        guard !signingIn,phase == .idle else {return}
+        guard !signingIn,phase == .idle,brain != .phone else {return}
         do {if brain.routed {try RouterVault.clear()} else {try account.logout()};signedIn=false;lastAnswer=nil;dismissError()}
         catch {explain(.account("Unlock your phone and try again."))}
     }
 
     private func explain(_ problem:FlightFault?,path:FlightPath?=nil) {
         fault=problem
-        if problem != nil || path != nil {report=(path ?? FlightPath()).report(problem)}
+        guard problem != nil || path != nil else {return}
+        report=(path ?? FlightPath()).report(problem)
+        // The words and steps of a call belong only in this AI's own report.
+        if brain == .phone {report=MindReport.text(problem,connection:report)}
     }
 
     // Fixed milestones and counts only. Never store a frame, app name,
@@ -331,6 +349,7 @@ import AVFAudio
                 guard ticket==id else {return}
                 var problem=readable(error)
                 if preparing && problem == .panelOpen {problem = .paused}
+                if problem == .vpnStart,path.kind == .offline {problem=FlightFault.vpnOffline.traced(problem.trace ?? "")}
                 if problem == .pairingRejected {needsPairing=true;path.mark("pairing-rejected")}
                 let setup=preparing || (40...59).contains(problem.code)
                 if setup || problem.fix != .retry {readyForLogin=false}
@@ -505,16 +524,28 @@ import AVFAudio
         var front=await control.current(budget:3800)
         // A stalled reader is separate from the link, and iOS can hold on to an
         // old answer. Ask again on a new channel before believing either.
-        for pause in [0,400,900] {
+        var healed=false
+        for (index,pause) in [0,400,900,1500,2500].enumerated() {
             try check(id)
-            if front?.valid==true,front?.pid==own {break}
+            if front?.valid==true,front?.pid==own || index>2 {break}
+            // More tries only for a new helper.
+            if index>2,!healed {break}
             path.mark("context-retry",note:front?.valid==true ? "other":front?.reason)
+            // Twice no answer at all: iOS's helper hangs, and only a new one helps.
+            if index==1,front?.valid != true {
+                healed=await control.heal()
+                path.mark(healed ? "helper-restarted":"helper-stays")
+            }
             try await Task.sleep(for:.milliseconds(pause))
             front=await control.reopenContext()
         }
         try check(id)
         guard let front,front.valid else {
-            path.mark("context-failed",note:front?.reason);throw FlightFault.foreground.traced(front?.reason ?? "no reply")
+            path.mark("context-failed",note:front?.reason)
+            var fault=FlightFault.foreground.traced(front?.reason ?? "no reply")
+            // A restart now would throw that away.
+            if PhoneMind.shared.again != nil {fault.steps.insert("Wait until the AI is set up. **Settings › Your AI** shows how far it is.",at:0)}
+            throw fault
         }
         guard front.pid != own else {stranger=nil;path.mark("front");return}
         // iOS itself says this app is active, which a stale lookup can't undo.
@@ -543,6 +574,7 @@ import AVFAudio
         if let problem=e as? FlightAssets.Problem {return problem.fault.traced("\(problem) · \(FlightAssets.source)")}
         if let glide=e as? GlideError {return glide.account ? .account(glide.message,at:brain.account) : .service(glide.message,by:brain.routed ? "OpenRouter" : "Skydive")}
         let code=e as NSError
+        if brain == .phone {return .session("The AI on this iPhone stopped.").traced("\(code.domain) \(code.code) \(code.localizedDescription.prefix(160))")}
         return .service("Couldn’t reach \(brain.routed ? "OpenRouter" : "OpenAI").",by:brain.routed ? "OpenRouter" : "Skydive").traced("\(code.domain) \(code.code)")
     }
     private func check(_ id:UUID)throws {
@@ -617,6 +649,11 @@ import AVFAudio
                         await self.followFold(id,driver:control)
                         guard self.app.applicationState == .active else {throw CancellationError()}
                         self.todo=[];self.status="Keep Mobile Dive open."
+                        // Its steps take seconds. iOS only lets an open app show this,
+                        // and a call works without it.
+                        if self.brain == .phone {
+                            do {try self.activity.begin {}} catch {self.link?.mark("island-off",note:String((error as NSError).code))}
+                        }
                     }
                     try self.check(id)
                     self.link?.mark("pre-service")
@@ -665,6 +702,8 @@ import AVFAudio
             }
         }
         service.onFrame={ [weak self] in if self?.ticket==id {self?.frames+=1} }
+        (service as? RouterCall)?.controls={ [weak self] in await self?.driver?.controls() }
+        (service as? RouterCall)?.onStage={ [weak self] in if self?.ticket==id {self?.activity.show($0)} }
         service.onError={ [weak self,weak service] reason in
             if let self,let service {self.dropped(id,service,reason,code:"service-end")}
         }
@@ -769,7 +808,18 @@ import AVFAudio
         session.arm()
         link?.mark("live")
         audit("live")
+        tell(top)
         supervise(id)
+    }
+    /// Without the app in front, a report of steps says little.
+    private func tell(_ front:Int32) {
+        guard brain == .phone,let driver else {return}
+        (session as? RouterCall)?.front=""
+        Task {
+            guard let name=await driver.name(of:front) else {return}
+            MindLog.add("in front: \(name)")
+            if pid==front {(session as? RouterCall)?.front=name}
+        }
     }
     private func ready(_ id:UUID)->Bool {
         mediaReady(id) && !recovery.paused
@@ -789,6 +839,7 @@ import AVFAudio
         if top != own,pid != own,now>=arriving {lastApp=nil}
         pid=top
         if top != own,!stuck {outside=top}
+        tell(top)
         // The switch that asked for this app already began a new view.
         guard force || now>=arriving else {return}
         revision &+= 1;changed=start
@@ -814,7 +865,14 @@ import AVFAudio
                 switch action {
                 case .poll:front=await driver.current(budget:2000)
                 case .reopenContext:front=await driver.reopenContext()
-                case .replaceDriver:front=await self.replaceDriver(id,old:driver)
+                case .replaceDriver:
+                    if let next=await self.replaceDriver(id,old:driver) {front=next;break}
+                    // The connection isn't it, so iOS's helper hangs.
+                    if self.now-self.healedAt>60 {
+                        self.healedAt=self.now
+                        self.link?.mark(await driver.heal() ? "helper-restarted":"helper-stays")
+                    }
+                    front=await driver.reopenContext()
                 }
                 guard self.ticket==id else {continue}
                 await self.followFold(id,driver:driver)
@@ -896,6 +954,11 @@ import AVFAudio
         }
         if now-lastAudit>3 {audit("live");lastAudit=now}
     }
+    private func refuse(_ why:@autoclosure ()->String)->Bool {
+        rejected+=1
+        if brain == .phone {MindLog.add("not sent: \(why())")}
+        return false
+    }
 
     private func deliver(_ command:Gesture,id:UUID) async throws ->Bool {
         guard ticket==id else {return false}
@@ -903,17 +966,19 @@ import AVFAudio
         // safe wherever the phone is, and often the only way on.
         func open()->Bool {command.navigation ? mediaReady(id):ready(id)}
         guard open(),!pending,FlightPolicy.supports(command),let driver,let capture,
-              let frame=capture.latestFrame,let service=session,service.alive else {rejected+=1;return false}
+              let frame=capture.latestFrame,let service=session,service.alive else {
+            return refuse("ready \(open()), busy \(pending), allowed \(FlightPolicy.supports(command)), controls \(driver != nil), picture \(capture?.latestFrame != nil), call \(session?.alive == true)")
+        }
         pending=true
         defer {if self.ticket==id {pending=false}}
         let origin=now,view=revision
-        guard ScreenFrame.hasContrast(frame) else {rejected+=1;return false}
+        guard ScreenFrame.hasContrast(frame) else {return refuse("the screen is blank or hidden")}
         let requested:String?
         if case let .open(name)=command {
             requested=await driver.resolve(name)
             try check(id)
-            guard requested != nil else {rejected+=1;return false}
-        } else {requested=nil}
+            guard requested != nil else {return refuse("no app has that name")}
+        } else if case let .page(address)=command {requested=address.hasPrefix("https://") ? "com.apple.mobilesafari":"com.apple.Preferences"} else {requested=nil}
         if command.types,now<tapped+0.2 {
             // A web page takes a moment to focus the field that was tapped.
             // Sent at once, the first letter was lost.
@@ -924,11 +989,11 @@ import AVFAudio
         // began a new revision, and this command belongs to the old one. Asking
         // again here cost up to 0.95 s in front of a tap on a heavy web page.
         let deadline=origin+(command.navigation ? 4.5:1.55)
-        guard now<deadline,open(),revision==view,service.alive else {rejected+=1;return false}
+        guard now<deadline,open(),revision==view,service.alive else {return refuse("late \(now>=deadline), ready \(open()), other app in front \(revision != view)")}
         if command.navigation {arriving=deadline}
         let sent=await driver.issue(command,app:requested,before:deadline)
         try check(id)
-        guard sent == .sent else {arriving=0;rejected+=1;return false}
+        guard sent == .sent else {arriving=0;return refuse("iOS controls answered \(sent)")}
         events+=1
         switch command {
         case .tap:tapped=now;taps+=1;latencies.append(Int(1000*(now-origin)))
@@ -986,7 +1051,9 @@ import AVFAudio
         call?.cancel();monitor?.cancel();watchdog?.cancel()
         call=nil;monitor=nil;watchdog=nil
         audit(code)
+        if brain == .phone {MindLog.add("closing: \(code) \(reason?.label ?? "") \(reason?.message ?? "")")}
         session?.close();session=nil
+        if next != .retry {PhoneMind.shared.sleep()}
         screen?.onReady=nil;screen?.onEnd=nil
         let cleanup = Task { @MainActor in
             defer {

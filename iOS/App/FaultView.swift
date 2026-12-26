@@ -43,7 +43,9 @@ struct FaultSheet: View {
                 .buttonStyle(RowButton()).accessibilityIdentifier("flight.fault.guide")
             }
             FlightSection(title: "Report",
-                footer: "Setup steps, counts, sound levels, screen sizes, iPhone model and iOS version. Never names, accounts or what was on screen. Nothing is sent unless you share it.") {
+                footer: Brain.chosen == .phone
+                    ? "What you said, each step it took, setup steps, times, iPhone model and iOS version. Never pictures or accounts. Nothing is sent unless you share it."
+                    : "Setup steps, counts, sound levels, screen sizes, iPhone model and iOS version. Never names, accounts or what was on screen. Nothing is sent unless you share it.") {
                 ScrollView(.horizontal) {
                     Text(verbatim: report).font(.caption.monospaced()).lineSpacing(4).textSelection(.enabled).padding(18)
                         .accessibilityIdentifier("flight.fault.report")

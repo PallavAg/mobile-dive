@@ -48,6 +48,7 @@ import OSLog
         rows.append(Step(stage:stage,path:kind.rawValue,
                          ms:Int((ProcessInfo.processInfo.systemUptime-start)*1000),mask:mask,note:note))
         Self.log.notice("\(stage,privacy:.public) \(self.kind.rawValue,privacy:.public) \(note ?? "",privacy:.public)")
+        if Brain.chosen == .phone {MindLog.add("setup: \(stage) \(kind.rawValue) \(note ?? "")")}
         guard let data=try? JSONEncoder().encode(rows) else {return}
         if setupAttempt {
             try? data.write(to:URL.documentsDirectory.appending(path:"flight-setup.json"),options:[.atomic,.completeFileProtection])

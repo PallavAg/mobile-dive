@@ -62,11 +62,13 @@ enum RouterProbe {
         let message = (answer?["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]
         guard let call = (message?["tool_calls"] as? [[String: Any]])?.first?["function"] as? [String: Any],
               let name = call["name"] as? String, let arguments = call["arguments"] as? String else { return .missed }
-        func right(_ pixels: Bool) -> Bool {
-            guard case .tap(let x, let y) = PhoneMove.read(name, arguments, size: pixels ? size : (1000, 1000)) else { return false }
-            return spot(target.column, target.row).contains(CGPoint(x: x, y: y))
-        }
-        return right(hands.pixels) ? .hit(seconds: spent) : right(!hands.pixels) ? .turned(pixels: !hands.pixels) : .missed
+        func fits(_ pixels: Bool) -> Bool { right(name, arguments, size: pixels ? size : (1000, 1000)) }
+        return fits(hands.pixels) ? .hit(seconds: spent) : fits(!hands.pixels) ? .turned(pixels: !hands.pixels) : .missed
+    }
+    /// Whether a step lands on the six.
+    static func right(_ name: String, _ arguments: String, size: (Double, Double) = (1000, 1000)) -> Bool {
+        guard case .tap(let x, let y) = PhoneMove.read(name, arguments, size: size) else { return false }
+        return spot(target.column, target.row).contains(CGPoint(x: x, y: y))
     }
 
     /// Where a key is, as fractions of the screen. The six is off center, so
@@ -74,7 +76,7 @@ enum RouterProbe {
     private static func spot(_ column: Int, _ row: Int) -> CGRect {
         CGRect(x: 0.08 + 0.3 * Double(column), y: 0.4 + 0.12 * Double(row), width: 0.24, height: 0.1)
     }
-    private static func keypad() -> UIImage {
+    static func keypad() -> UIImage {
         let size = CGSize(width: 603, height: 1311), format = UIGraphicsImageRendererFormat()
         format.scale = 2
         return UIGraphicsImageRenderer(size: size, format: format).image { context in

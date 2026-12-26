@@ -23,7 +23,8 @@ If setup isn’t finished, a notification says so. If Mobile Dive is already on 
 - Order: sharing panel, screen and microphone samples, local route, controls, service. Nothing touches the VPN or the service before the owner approves. The microphone comes only from the approved share.
 - Input starts after the same app has been in front for 280 ms without a gap, checked again right before the first command. Port searches, network changes and repairs still need the app.
 - The button reads one Keychain item with the state of the call and its time. The group can’t reach the pairing or sign-in. A second item with one byte tells the app whether the button has seen the call end, so it can ask again. A state expires by itself if the app is gone.
-- The Live Activity shows the state and the time, nothing from the call.
+- The Live Activity shows the state and the time, nothing from the call. With the AI on this iPhone it also shows the request, the step and what it does. iOS hides those words while the iPhone is locked, and nothing leaves the phone. Calls started in the app have one too with that AI.
+- iOS ignores updates from an app that only plays audio in the background. Mobile Dive records during a call, so its updates arrive.
 - With Speak replies on, the voice gets its audio session before the panel appears. If iOS refuses, the system voice reads instead.
 - The symbol needs the three glyphs `Ultralight-S`, `Regular-S` and `Black-S`. With only `Regular-M` the button stayed blank on iOS 27.2.
 

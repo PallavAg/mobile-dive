@@ -8,8 +8,11 @@ struct FlightGuide: View {
     @ObservedObject var device: FlightModel
     let finish: () -> Void
     let test: () -> Void
-    /// Opens the page about OpenRouter, the other account that works.
+    /// Opens the page about OpenRouter, once it was picked.
     let router: () -> Void
+    /// Lists the ways to do without ChatGPT.
+    let more: () -> Void
+    private let mind = PhoneMind.shared
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.scenePhase) private var scene
@@ -61,6 +64,7 @@ struct FlightGuide: View {
         }
         if complete { return Page(title: "You’re all set", words: "Start a call, share your screen and say what you need.", note: "iOS asks for your screen and microphone every time.") }
         if verified {
+            if model.brain == .phone { return local }
             return model.brain.routed
                 ? Page(title: "Connect OpenRouter", words: "Your iPhone is ready. Connect the account that runs your own models.")
                 : Page(title: "Connect ChatGPT", words: "Your iPhone is ready. Skydive comes with ChatGPT Pro and Business Premium. Plus has a limited trial.",
@@ -70,6 +74,20 @@ struct FlightGuide: View {
             steps: ["Tap **Check connection**.", "If iOS asks to add a VPN, tap **Allow** and enter your passcode.", "Keep Mobile Dive open until it’s done."],
             note: "The local VPN may disconnect yours. Setup may download 20.5 MB and send device details to Apple.")
     }
+
+    /// Everything about getting the AI on this iPhone, on the page itself.
+    private var local: Page {
+        let wait = mind.held ? "This happens once. You can use other apps meanwhile." : "This happens once. Keep Mobile Dive open."
+        return switch mind.state {
+        case .downloading: Page(title: "Downloading the AI", words: wait)
+        case .preparing: Page(title: "Fitting it to your iPhone", words: wait)
+        case .failed(let why): Page(title: mind.jammed ? "The AI didn’t open" : "That didn’t work", words: why)
+        default: PhoneMind.here
+            ? Page(title: "Set up the AI", words: "iOS fits it to this iPhone, once. It takes about \(PhoneMind.minutes) minutes.")
+            : Page(title: "Get the AI", words: "\(PhoneMind.size) GB from GitHub, best on Wi-Fi. Then about \(PhoneMind.minutes) minutes of setup, once.")
+        }
+    }
+    private var fetching: Bool { verified && model.brain == .phone && !model.signedIn }
 
     var body: some View {
         let page = page
@@ -138,6 +156,7 @@ struct FlightGuide: View {
         VStack(alignment: .leading, spacing: 28) {
             FlightTitle(title: page.title, words: page.words)
             if let progress = model.supportStep.progress { preparing(model.checked ? 1 : progress) }
+            if fetching { MindProgress() }
             if !page.steps.isEmpty {
                 FlightSteps(steps: page.steps, now: page.now)
                     .accessibilityIdentifier(fault == nil ? "flight.steps" : "flight.fault.steps")
@@ -238,16 +257,27 @@ struct FlightGuide: View {
             button("Done", "finish", action: finish)
         }
     }
-    /// Either account is enough.
+    /// Any of the three is enough.
     @ViewBuilder private var account: some View {
-        if model.brain.routed { button("Connect OpenRouter", "connect", action: router) }
-        else { button("Connect ChatGPT", "connect") { model.signIn() } }
+        if model.brain == .phone {
+            switch mind.state {
+            case .downloading: button("Stop", "mind.stop", .quiet, action: mind.stop)
+            case .preparing: EmptyView()
+            case .failed: button(mind.jammed ? "Set up again" : "Try again", "connect", action: mind.prepare)
+            default: button(PhoneMind.here ? "Set up" : "Download", "connect", action: mind.prepare)
+            }
+        }
+        else if model.brain.routed { button("Connect OpenRouter", "connect", action: router) }
+        else { button("Sign in with ChatGPT", "connect") { model.signIn() } }
     }
     @ViewBuilder private var otherAccount: some View {
-        if model.brain.routed {
-            Button("Use ChatGPT instead") { model.signIn(.skydive) }.accessibilityIdentifier("flight.connect.other")
+        if model.brain.own {
+            HStack(spacing: 22) {
+                Button("Use ChatGPT instead") { model.use(.skydive) }.accessibilityIdentifier("flight.connect.other")
+                if fetching, case .failed = mind.state { CopyButton() }
+            }
         } else {
-            Button("Use OpenRouter instead", action: router).accessibilityIdentifier("flight.connect.other")
+            Button("More options", action: more).buttonStyle(FlightButton(.quiet)).accessibilityIdentifier("flight.options")
         }
     }
     private func check() {
@@ -299,7 +329,7 @@ private struct SetupBar: View {
 }
 
 /// Keep a single native progress element. The track itself is decoration.
-private struct SetupTrack: ProgressViewStyle {
+struct SetupTrack: ProgressViewStyle {
     func makeBody(configuration: Configuration) -> some View {
         Capsule().fill(FlightPalette.line)
             .overlay(alignment: .leading) {
