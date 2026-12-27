@@ -611,17 +611,19 @@ import AVFAudio
         sound.use(service.voice)
         let screen=PhoneCapture(pose:driver?.pose.flatMap{$0.folds ? $0:nil}){data in sound.push(data)}
         session=service;capture=screen;phase = .sharing;status=""
-        if fromControl {
-            screen.onPicker={ [weak self,weak service] in
-                guard let self,self.ticket==id else {return}
-                self.link?.mark("picker-request")
-                if let rtc=service as? PhoneSession {
-                    rtc.onStartup={ [weak self] step in
-                        if self?.ticket==id {self?.link?.mark(step)}
-                    }
-                    rtc.prepareOffer()
+        screen.onPicker={ [weak self,weak service] in
+            guard let self,self.ticket==id else {return}
+            self.link?.mark("picker-request")
+            if let rtc=service as? PhoneSession {
+                rtc.onStartup={ [weak self] step in
+                    if self?.ticket==id {self?.link?.mark(step)}
                 }
+                // Local only: no ICE gathering, signaling or enabled microphone
+                // while the owner is choosing whether to share.
+                rtc.prepareOffer()
             }
+        }
+        if fromControl {
             screen.onApproval={ [weak self] in
                 guard let self,self.ticket==id,self.phase == .sharing else {throw CancellationError()}
                 self.link?.mark("approved")
@@ -660,6 +662,7 @@ import AVFAudio
                         try await self.waitActive(id,limit:36)
                         try self.check(id)
                         guard let control=self.driver,let path=self.link,self.tunnel?.connected==true else {throw FlightFault.vpnLost}
+                        (service as? PhoneSession)?.gatherCandidates()
                         try await self.verifyFront(id,control:control,path:path)
                         await self.followFold(id,driver:control)
                         guard self.app.applicationState == .active else {throw CancellationError()}
