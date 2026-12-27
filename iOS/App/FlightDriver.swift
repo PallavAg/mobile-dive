@@ -253,6 +253,7 @@ final class FlightDriver:@unchecked Sendable {
             case .erase:p=rr_device_type(d,"\u{8}")
             case .home:p=rr_device_button(d,"home")
             case .spotlight:p=rr_device_button(d,"spotlight")
+            case .language:p=rr_device_button(d,"language")
             case .switcher:p=rr_device_button(d,"appswitcher")
             }
             return TapReceipt.consume(p){rr_string_free($0)} == .accepted ? .sent : .uncertain

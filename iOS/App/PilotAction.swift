@@ -8,6 +8,7 @@ import CoreGraphics
 /// Coordinates are fractions of the full upright screen.
 enum PilotAction: Equatable {
     case home, spotlight, switcher, open(String)
+    case language
     case tap(CGPoint)
     case hold(CGPoint, TimeInterval)
     case openLink(CGPoint)
@@ -25,7 +26,7 @@ enum PilotAction: Equatable {
     var changesView: Bool {
         switch self {
         case .tap, .hold, .openLink, .drag, .home, .spotlight, .switcher, .open: return true
-        case .type: return false
+        case .type, .language: return false
         case .key(let key): return !["selectall", "backspace"].contains(key)
         }
     }
@@ -411,6 +412,7 @@ private enum Shortcut {
             case "home": return .home
             case "show_desktop" where !press: return .home
             case "spotlight" where !press: return .spotlight
+            case "keyboard_language" where !press: return .language
             case "app_switcher" where !press, "switcher" where !press: return .switcher
             default: break
             }
@@ -522,6 +524,7 @@ extension PilotAction {
         case .open(let name):.open(name)
         case .home:.home
         case .spotlight:.spotlight
+        case .language:.language
         case .switcher:.switcher
         case .tap(let p):.tap(p.x,p.y)
         case .hold(let p,let t):.hold(p.x,p.y,t)

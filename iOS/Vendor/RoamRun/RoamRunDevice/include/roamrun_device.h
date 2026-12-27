@@ -142,7 +142,10 @@ char *rr_device_type_layout(RRDevice *device, const uint16_t *words, size_t coun
  */
 char *rr_device_paste(RRDevice *device, const char *text);
 
-/** Presses a hardware button: "home", "lock", "volume-up" or "volume-down". */
+/**
+ * Presses a hardware button: "home", "lock", "volume-up" or "volume-down". "language" presses
+ * Control-Space, which moves to the next of the device's keyboard languages.
+ */
 char *rr_device_button(RRDevice *device, const char *name);
 
 /**

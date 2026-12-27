@@ -836,6 +836,8 @@ enum Input {
     Button(u64, u64, u64),
     AppSwitcher,
     Spotlight,
+    /// Control-Space: the next of the device's keyboard languages, as on a keyboard that is plugged in.
+    Language,
 }
 
 /// # Safety
@@ -974,10 +976,11 @@ pub unsafe extern "C" fn rr_device_paste(device: *mut RRDevice, text: *const c_c
 pub unsafe extern "C" fn rr_device_button(device: *mut RRDevice, name: *const c_char) -> *mut c_char {
     let name = (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) }.to_str().ok()).flatten();
     if name == Some("spotlight") { return unsafe { run(device, Ok(Input::Spotlight)) }; }
+    if name == Some("language") { return unsafe { run(device, Ok(Input::Language)) }; }
     if name == Some("appswitcher") { return unsafe { run(device, Ok(Input::AppSwitcher)) }; }
     let input = BUTTONS.iter().find(|b| Some(b.0) == name)
         .map(|&(_, page, code, hold)| Input::Button(page, code, hold))
-        .ok_or(format!("no such button; one of: appswitcher, spotlight, {}", BUTTONS.map(|b| b.0).join(", ")));
+        .ok_or(format!("no such button; one of: appswitcher, language, spotlight, {}", BUTTONS.map(|b| b.0).join(", ")));
     unsafe { run(device, input) }
 }
 
@@ -988,6 +991,7 @@ const BUTTONS: [(&str, u64, u64, u64); 4] = [
     ("volume-up", 0x0C, 0xE9, 80),
     ("volume-down", 0x0C, 0xEA, 80),
 ];
+const LEFT_CONTROL: u64 = 0xE0;
 const LEFT_SHIFT: u64 = 0xE1;
 const LEFT_OPTION: u64 = 0xE2;
 const LEFT_COMMAND: u64 = 0xE3;
@@ -1326,7 +1330,7 @@ fn input_time(input: &Input) -> Duration {
         Input::Paste(text) => 5_000 + text.len() as u64 * 3 / 50,
         Input::Button(_, _, hold) => *hold,
         Input::AppSwitcher => 200,
-        Input::Spotlight => 80,
+        Input::Spotlight | Input::Language => 80,
     };
     // A touch may first find its surface on a new connection.
     let finding = if matches!(input, Input::Touch(_)) { DISPLAY_WAIT * 2 } else { Duration::ZERO };
@@ -1404,6 +1408,7 @@ async fn let_go(link: &mut Link) {
                 Some((false, _, usage)) => { let _ = keys.send_keyboard(usage, ButtonState::Up).await; }
                 None => {}
             }
+            let _ = keys.send_keyboard(LEFT_CONTROL, ButtonState::Up).await;
             let _ = keys.send_keyboard(LEFT_SHIFT, ButtonState::Up).await;
             let _ = keys.send_keyboard(LEFT_OPTION, ButtonState::Up).await;
             let _ = keys.send_keyboard(LEFT_COMMAND, ButtonState::Up).await;
@@ -1672,7 +1677,7 @@ async fn press(link: &mut Link, steps: &[Step]) -> Result<(), String> {
             down = down_after(down, step);
             // Before it is sent: cut off while it is on its way, it may be down on the device.
             match *step {
-                Step::Key(usage, ButtonState::Down) if usage != LEFT_SHIFT && usage != LEFT_OPTION && usage != LEFT_COMMAND => link.held = Some((false, 0, usage)),
+                Step::Key(usage, ButtonState::Down) if usage != LEFT_CONTROL && usage != LEFT_SHIFT && usage != LEFT_OPTION && usage != LEFT_COMMAND => link.held = Some((false, 0, usage)),
                 Step::Button(page, code, ButtonState::Down) => link.held = Some((true, page, code)),
                 _ => {}
             }
@@ -1731,6 +1736,10 @@ async fn send(link: &mut Link, input: &Input) -> Result<(), String> {
         Input::Spotlight => press(link, &[
             Step::Key(LEFT_COMMAND, ButtonState::Down), Step::Key(0x2c, ButtonState::Down),
             Step::Wait(80), Step::Key(0x2c, ButtonState::Up), Step::Key(LEFT_COMMAND, ButtonState::Up),
+        ]).await,
+        Input::Language => press(link, &[
+            Step::Key(LEFT_CONTROL, ButtonState::Down), Step::Key(0x2c, ButtonState::Down),
+            Step::Wait(80), Step::Key(0x2c, ButtonState::Up), Step::Key(LEFT_CONTROL, ButtonState::Up),
         ]).await,
         Input::AppSwitcher => press(link, &app_switcher()).await,
         Input::Button(page, code, hold) => {

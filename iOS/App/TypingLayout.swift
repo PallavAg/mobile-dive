@@ -41,6 +41,13 @@ struct TypingLayout: Decodable, Identifiable, Sendable {
         }
         return (id == Self.defaultID ? "" : "Text is typed on a \(name) keyboard. ") + "If text can't be typed, tap its keys on the keyboard on screen."
     }
+    /// iOS reads keys through the language an app last used, so English keys can
+    /// come out as Hebrew. Only the picture shows it. `press` names the step that
+    /// moves to the phone's next keyboard language. On an iPhone Duo with iOS 27.2
+    /// the keyboard on screen changed with it, and the model read its language.
+    func mending(_ press: String) -> String {
+        id == Self.screen.id ? "" : " Before typing, look at the keyboard on screen. If its letters aren't in the language of your text, use \(press) first, which moves it to the phone's next language, and look again. If typed text still comes out in another alphabet than you sent, use \(press) once, erase what came out wrong and type it again. A phone can have three or more languages, so try up to three times before tapping the keys on screen."
+    }
     /// Why a text wasn't typed. Nothing is typed unless all of it can be.
     func refusal(_ text: String) -> String {
         let missing = text.precomposedStringWithCanonicalMapping.filter { $0 != "\n" && strokes(for: String($0)) == nil }
