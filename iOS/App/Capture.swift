@@ -82,6 +82,11 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
 
     var latestFrame: CGImage? { lock.withLock { current } }
     var lastFrameAt: Double { lock.withLock { videoAt } }
+    /// Read pixels and their generation together; capture can advance between
+    /// two separate property reads on the sender's queue.
+    var frame: (image: CGImage, captured: Double)? {
+        lock.withLock { current.map { (image: $0, captured: videoAt) } }
+    }
     var lastAudioAt: Double { lock.withLock { audioAt } }
     var level: Float { lock.withLock { peak } }
     private var live: Bool { lock.withLock { sink != nil } }
@@ -299,6 +304,7 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     var onEnd: ((String?) -> Void)?
     var latestFrame: CGImage? { media?.latestFrame }
     var lastFrameAt: TimeInterval { media?.lastFrameAt ?? 0 }
+    var frame: (image: CGImage, captured: Double)? { media?.frame }
     var lastAudioAt: TimeInterval { media?.lastAudioAt ?? 0 }
     var level: Float { media?.level ?? 0 }
     func watch(_ change: @escaping @Sendable () -> Void) { media?.watch(change) }
@@ -631,6 +637,7 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     var onReady: (() -> Void)?
     var onEnd: ((String?) -> Void)?
     let latestFrame: CGImage? = nil
+    let frame: (image: CGImage, captured: Double)? = nil
     let lastFrameAt: TimeInterval = 0
     let lastAudioAt: TimeInterval = 0
     let level: Float = 0

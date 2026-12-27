@@ -133,6 +133,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
     }
     func fence() {
         cursor=cursor.idle
+        scene.invalidate()
         sentAt=0;fenceAt=now
         beat?.yield()
     }
@@ -143,13 +144,16 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
     private var pulse:Task<Void,Never>?
     private var beat:AsyncStream<Void>.Continuation?
     /// The next frame goes out even if nothing on it changed.
-    private var wanted=false
+    // A request arriving during a render must survive that render.
+    private var wanted:UInt64=0, shownRequest:UInt64=0
+    private var actionAt:Double?
+    private var videoTimestamp:Int64=0
+    private var videoNow:Int64 {Int64(DispatchTime.now().uptimeNanoseconds)}
     /// Recent frames the model has: when each was captured and sent.
     private var sent=[(captured:Double,at:Double)]()
     private var switchedAt=0.0
-    /// The last picture Skydive got, and when. See HeldPicture.
+    /// The last picture Skydive got. See HeldPicture.
     private var held:RTCCVPixelBuffer?
-    private var pushedAt=0.0
     /// Taps chosen before the page moved no longer fit it.
     private var movedAt=0.0
     private var now:Double {LinkBox.clock}
@@ -350,16 +354,13 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         _=pc.setBweMinBitrateBps(300_000,currentBitrateBps:3_000_000,maxBitrateBps:10_000_000)
         let renderer=SkydiveRenderer(width:w,height:h)
         origin=now
-        pushedAt=now
         active=true
         try await onConnected?()
-        // A change on screen wakes the sender at once. The encoder may drop or
-        // blur a new screen, so repeat it soon. After that a still screen goes
-        // out about once a second, so the model knows it is current.
-        let echoes=[0.08,0.16,0.3]
+        // Coalesce wakeups, not commands. Each pass reads the newest capture.
         let (beats,beat)=AsyncStream.makeStream(of:Void.self,bufferingPolicy:.bufferingNewest(1))
         self.beat=beat
         capture.watch {beat.yield()}
+        beat.yield()
         pulse=Task { [weak self] in
             var link=LinkWatch()
             while !Task.isCancelled {
@@ -376,41 +377,11 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
             }
         }
         pump=Task { [weak self] in
-            var stamp:Date?
-            var prior=0.0
-            var echo=0
+            var budget=ScreenBudget(startedAt:LinkBox.clock)
             for await _ in beats {
                 guard let self,!Task.isCancelled,self.active else {break}
-                if let held=self.held,HeldPicture.due(at:self.now,last:self.pushedAt) {self.push(held,at:self.now,to:local)}
-                guard self.alive,!self.scrolling else {continue}
-                let t=self.now
-                let version=self.scene.view, captured=capture.lastFrameAt
-                let due=self.wanted || t-self.sentAt>(echo<echoes.count ? echoes[echo] : 0.95) || (!self.scene.shown && t-self.switchedAt>=0.3)
-                guard version>0,captured>0,due || captured>prior,let image=capture.latestFrame else {continue}
-                #if DIVE_FLIGHT
-                // Transitions may briefly go entirely blank. Never submit
-                // them as a new screen or use them to authorize an input.
-                guard ScreenFrame.hasContrast(image) else {continue}
-                #endif
-                let when=Date()
-                let result=await renderer.prepare(image,time:when,compareWith:due ? nil:stamp)
-                guard !Task.isCancelled,self.alive,!self.scrolling else {continue}
-                guard version==self.scene.view,t>=self.fenceAt else {beat.yield();continue}
-                if let result, !result.duplicate {
-                    self.push(RTCCVPixelBuffer(pixelBuffer:result.buffer),at:t,to:local)
-                    self.wanted=false
-                    let area=ScreenFit.area(of:CGSize(width:image.width,height:image.height),in:CGSize(width:w,height:h))
-                    if area != self.cursor.area {self.cursor=self.cursor.showing(area)}
-                    self.sentAt=t
-                    self.sent.append((captured,self.now))
-                    if self.sent.count>48 {self.sent.removeFirst(24)}
-                    self.scene.presented(version,captured:captured,now:self.now)
-                    if self.now-self.switchedAt>=0.3 {self.scene.still(now:self.now)}
-                    self.onFrame?()
-                    stamp=when
-                    echo=captured>prior ? 0 : echo+1
-                }
-                prior=captured
+                await self.share(capture:capture,renderer:renderer,local:local,width:w,height:h,
+                                 budget:&budget)
             }
         }
         for await item in local.events.stream {
@@ -421,20 +392,91 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         if active {throw parting() ?? FlightFault.service("Skydive disconnected. Start a new session.")}
     }
 
-    private func push(_ picture:RTCCVPixelBuffer,at time:Double,to local:Offer) {
-        local.source.capturer(local.capturer,didCapture:RTCVideoFrame(buffer:picture,rotation:._0,timeStampNs:Int64(time*1e9)))
-        held=picture
-        pushedAt=now
+    private func share(capture:PhoneCapture,renderer:SkydiveRenderer,local:Offer,
+                       width:Int,height:Int,budget:inout ScreenBudget) async {
+        // This liveness replay never authorizes input or confirms freshness.
+        defer {
+            if !Task.isCancelled,active,let held,HeldPicture.due(at:now,last:budget.pushedAt) {
+                push(held,to:local)
+                budget.pushed(at:now,changed:false)
+            }
+        }
+        guard !Task.isCancelled,alive,!scrolling,let frame=capture.frame else {return}
+        let t=now, captured=frame.captured, image=frame.image
+        let version=scene.view, request=wanted, fence=scene.generation
+        guard version>0,captured>0,captured<=t else {return}
+        let forced=request != shownRequest || sentAt==0 || (!scene.shown && t-switchedAt>=0.3)
+            || budget.speechDue(at:t,audibleAt:input.lastAudibleAt)
+        // Inspect the first genuinely new capture after input immediately,
+        // without forcing an identical frame onto the wire.
+        let action=actionAt
+        let inspect=action.map { captured > $0 && captured != budget.capture } ?? false
+        let same=budget.image === image && held != nil
+        let work=budget.work(at:t,captured:captured,same:same,forced:forced || inspect)
+        // The immutable capture is the exact one we compared and submitted.
+        if same,captured==budget.capture,sentAt>0 {scene.verified(at:t)}
+        var changed=false
+        switch work {
+        case .none:return
+        case .current:break
+        case .retry:
+            // A newer capture awaits comparison. Retrying the previous
+            // picture must not certify that newer screen for input.
+            guard let held else {return}
+            push(held,to:local)
+            budget.pushed(at:now,changed:false)
+            return
+        case .compare:
+            if !same {
+                guard ScreenFrame.hasContrast(image) else {return}
+                let when=Date()
+                let result=await renderer.prepare(image,time:when,compareWith:budget.stamp)
+                guard !Task.isCancelled,alive,!scrolling else {return}
+                guard fence==scene.generation,t>=fenceAt else {beat?.yield();return}
+                guard let result else {return}
+                if !result.duplicate {
+                    held=RTCCVPixelBuffer(pixelBuffer:result.buffer)
+                    budget.stamp=when
+                    changed=true
+                }
+            }
+            if inspect, actionAt == action { actionAt=nil }
+            budget.compared(image,captured:captured,at:t)
+            scene.verified(at:t)
+            if !changed && !forced && !budget.replayDue(at:now) {return}
+        }
+        guard let held else {return}
+        push(held,to:local)
+        budget.pushed(at:now,changed:changed)
+        shownRequest=request
+        let area=ScreenFit.area(of:CGSize(width:image.width,height:image.height),in:CGSize(width:width,height:height))
+        if area != cursor.area {cursor=cursor.showing(area)}
+        sentAt=t
+        sent.append((captured,now))
+        if sent.count>48 {sent.removeFirst(24)}
+        scene.presented(version,captured:captured,now:now)
+        if now-switchedAt>=0.3 {scene.still(now:now)}
+        onFrame?()
+    }
+
+    private func push(_ picture:RTCCVPixelBuffer,to local:Offer) {
+        // Integer monotonic time avoids Double conversion. A 1 ms minimum step
+        // stays distinct even when the encoder quantizes timestamps for RTP.
+        videoTimestamp=max(videoNow,videoTimestamp+1_000_000)
+        local.source.capturer(local.capturer,didCapture:RTCVideoFrame(buffer:picture,rotation:._0,timeStampNs:videoTimestamp))
     }
 
     /// A tap often changes nothing the capture notices. Send one current frame
     /// soon after it instead of leaving the model to wait for the slow beat.
     private func confirm() {
         let done=now
+        actionAt=done
         Task { [weak self] in
             try? await Task.sleep(for:.milliseconds(90))
-            guard let self,self.active,self.sentAt<done else {return}
-            self.wanted=true
+            guard let self,self.active else {return}
+            if self.actionAt==done {self.actionAt=nil}
+            guard self.sentAt<done else {return}
+            self.wanted &+= 1
             self.beat?.yield()
         }
     }
@@ -443,7 +485,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
     private func settle() async throws {
         try await Task.sleep(for:.milliseconds(20))
         let asked=now
-        wanted=true
+        wanted &+= 1
         beat?.yield()
         while sentAt<asked,now-asked<0.08 {try await Task.sleep(for:.milliseconds(4))}
     }
@@ -461,7 +503,9 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
               let data=try? JSONSerialization.data(withJSONObject:["type":"input.text.append","event_id":UUID().uuidString,
                 "submission_id":UUID().uuidString,"source":"typed","text":words]) else {return false}
         line.moved()
-        return channel?.sendData(RTCDataBuffer(data:data,isBinary:false)) == true
+        guard channel?.sendData(RTCDataBuffer(data:data,isBinary:false)) == true else {return false}
+        confirm()
+        return true
     }
     /// Only for the question that is open now.
     func answer(_ id:UUID,_ yes:Bool) {
@@ -598,7 +642,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                 else if entryView != scene.view || !scene.admits(packet.arrival) {cause="view"}
                 else if packet.arrival < fenceAt {cause="fenced"}
                 else if packet.arrival < movedAt && body["type"] as? String != "computer.scroll" {cause="moved"}
-                else if sentAt==0 || now-sentAt>=2 {cause="frame"}
+                else if !scene.current(sentAt:sentAt,now:now) {cause="frame"}
                 else if now-packet.arrival>=5 {cause="expired"}
                 else {
                     do {
@@ -620,7 +664,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                                 for input in inputs {
                                     try Task.checkCancellation()
                                     guard alive, !checking, entryView == scene.view, packet.arrival >= fenceAt,
-                                          now - sentAt < 2 else { ok=false;break }
+                                          scene.current(sentAt:sentAt,now:now) else { ok=false;break }
                                     ok=try await perform(input)
                                     if !ok {break}
                                 }

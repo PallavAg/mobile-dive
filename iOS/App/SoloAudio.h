@@ -14,6 +14,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) NSUInteger deliveredFrames;
 @property(nonatomic, readonly) NSUInteger droppedFrames;
 @property(nonatomic, readonly) BOOL hasSignal;
+/// Monotonic time of the last non-quiet packet delivered to WebRTC; zero when muted.
+@property(nonatomic, readonly) double lastAudibleAt;
 @property(nonatomic, readonly) int32_t lastStatus;
 @end
 
