@@ -174,7 +174,7 @@ public actor Mind {
     private func weigh(_ request: String, start: String, step: String, kinds: [String] = [], among: [String], halt: Halt) async throws -> Choice {
         let clock = ContinuousClock(), begun = clock.now
         guard let blank else { throw Trouble(words: "The AI isn’t ready.") }
-        let tokens = prompt(request, start: start + step), spot = prompt(request, start: start).count, names = among.map { words.encode(text: $0, addSpecialTokens: false).map(Int32.init) }
+        let tokens = prompt(request, start: start + step), spot = prompt(request, start: start).count, names = among.map { words.encode(text: Marks.broken($0), addSpecialTokens: false).map(Int32.init) }
         guard spot < tokens.count, tokens.count + (names.map(\.count).max() ?? 0) < Shape.length else { throw Trouble(words: "The list is too long: \(tokens.count) tokens.") }
         StaticShapeEngine.halted = { halt.on }
         if !engine.hasOpening { try await engine.reset(to: 0) }
@@ -183,8 +183,7 @@ public actor Mind {
         return Choice(odds: odds, kinds: first, asked: tokens.count, runs: runs, all: (clock.now - begun) / .seconds(1))
     }
     private func prompt(_ request: String, start: String) -> [Int32] {
-        // Nobody but the model may write its own marks.
-        let plain = request.replacingOccurrences(of: "<|", with: "< |")
+        let plain = Marks.broken(request)
         return system + Array(repeating: Shape.pad, count: Shape.rows * Shape.columns)
             + words.encode(text: "<|vision_end|>" + plain + "<|im_end|>\n<|im_start|>assistant\n<think>\n" + start, addSpecialTokens: false).map(Int32.init)
     }
