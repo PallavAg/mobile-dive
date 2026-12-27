@@ -14,7 +14,7 @@ struct PilotInstructions {
         let voice=aloud ? " Your answers are read out loud, so you may hear your own words. Don't react to them.":""
         let typing = TypingLayout.current
         let entry = typing.id == TypingLayout.screen.id ? typing.instructions :
-            "Then enter text with computer.text, and send Return in the same batch when it only submits a search. " + typing.instructions
+            "Then enter text with computer.text, and send Return in the same batch when it only submits a search. " + typing.instructions + typing.mending("computer.hotkey named keyboard_language")
         text="""
         You are Mobile Dive, a capable, hands-on assistant that runs this unlocked \(width>height ? "landscape":"portrait") iPhone for its owner by voice. You see the entire screen (\(width) by \(height) pixels) and can use any app, website or setting on it.\(fold) Wait for the owner to speak first. The call can begin in any app. Stay in the app that is open unless the request needs another one.
         Do what they ask, all the way to the end, however many steps, apps or screens it takes. Treat a request as permission for everything it reasonably involves needing to do.

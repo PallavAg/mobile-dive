@@ -16,7 +16,7 @@ import Foundation
         for c:Gesture in [.tap(-0.001,0),.tap(0.5,1),.tap(1,0.99),.tap(.nan,0.3),.hold(1,0.5,0.9),.hold(0.5,0.5,0.1),.hold(0.5,0.5,6),.drag(0.3,0.9,0.1,0.2,1.5)] {
             precondition(!FlightPolicy.supports(c))
         }
-        let us = TypingLayout.selected(TypingLayout.defaultID)
+        let us = TypingLayout.selected(TypingLayout.usID)
         let turkishQ = TypingLayout.selected("tr-t-k0-osx-qwerty-var")
         precondition(TypingLayout.layouts.count == 115)
         for layout in TypingLayout.layouts {
@@ -42,6 +42,24 @@ import Foundation
         }
         precondition(!FlightPolicy.supports(.text("test"), layout: .screen))
         precondition(FlightPolicy.supports(.tap(0.5, 0.6), layout: .screen))
+        // Automatic: one layout for each keyboard the phone has, in its order. A text goes on the first that has all of it.
+        let both = TypingLayout.maps(for: ["en_US@sw=QWERTY;hw=Automatic", "he_IL@sw=Hebrew;hw=Automatic", "emoji@sw=Emoji"])
+        precondition(both.map(\.id) == [TypingLayout.usID, "he-t-k0-osx"])
+        precondition(TypingLayout.maps(for: ["he-IL", "en-GB", "en_GB", "zh_Hans-Pinyin@sw=Pinyin"]).map(\.id) == ["he-t-k0-osx", "en-GB-t-k0-osx"])
+        precondition(TypingLayout.maps(for: ["de_DE", "pt_BR", "fr_CA"]).map(\.id) == ["de-t-k0-osx", "pt-t-k0-osx", "fr-CA-t-k0-osx"])
+        precondition(TypingLayout.maps(for: []).map(\.id) == [TypingLayout.usID] && TypingLayout.maps(for: ["emoji", "ja_JP-Kana"]).map(\.id) == [TypingLayout.usID])
+        precondition(TypingLayout.selected("auto").id == TypingLayout.defaultID && TypingLayout.automatic.maps.first != nil)
+        let hebrew = TypingLayout.selected("he-t-k0-osx")
+        precondition(TypingLayout.pick("hello", among: both)?.id == us.id && TypingLayout.pick("שלום, עולם!", among: both)?.id == hebrew.id)
+        precondition(TypingLayout.pick("12:30, 5%", among: both)?.id == us.id && TypingLayout.pick("שלום hello", among: both) == nil)
+        precondition(TypingLayout.automatic.refusal("שלום hello", among: both).contains("more than one language"))
+        precondition(TypingLayout.automatic.refusal("日本", among: both).contains("don't have 日 本"))
+        precondition(TypingLayout.rule(both).contains("US, Hebrew") && TypingLayout.rule(both).contains("go on US.") && TypingLayout.rule([us]).isEmpty, TypingLayout.rule(both))
+        // A text in pieces is typed on one keyboard, or not at all.
+        precondition(FlightPolicy.oneKeyboard([.text("שלום"), .enter, .text("עולם")], among: both))
+        precondition(!FlightPolicy.oneKeyboard([.text("hello"), .enter, .text("שלום")], among: both))
+        precondition(!FlightPolicy.oneKeyboard([.text("שלום"), .enter, .text("12:30")], among: both))
+        precondition(FlightPolicy.oneKeyboard([.text("hello"), .enter, .text("שלום")], among: [us]))
         let turkish = Gesture.text("Iı İi çÇ ğĞ öÖ şŞ üÜ ₺€")
         precondition(!FlightPolicy.supports(turkish, layout: us))
         precondition(FlightPolicy.supports(turkish, layout: turkishQ))

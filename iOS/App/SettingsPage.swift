@@ -166,9 +166,12 @@ struct KeyboardPage: View {
     var body: some View {
         List {
             if query.isEmpty {
+                Section { choice(.automatic) } footer: {
+                    Text(verbatim: "Uses this iPhone’s keyboards: " + TypingLayout.automatic.maps.map(\.name).joined(separator: ", ") + ". Switches between them by itself.")
+                }
                 Section { choice(.screen) } footer: { Text("Taps the keys you see. Slower, but works in any language.") }
             }
-            Section("Match your iPhone’s keyboard") { ForEach(found) { choice($0) } }
+            Section("Or always type on one keyboard") { ForEach(found) { choice($0) } }
         }
         .listStyle(.insetGrouped).scrollContentBackground(.hidden).background { FlightPalette.ground.ignoresSafeArea() }
         .navigationTitle("Keyboard").navigationBarTitleDisplayMode(.inline)

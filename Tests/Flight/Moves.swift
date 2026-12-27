@@ -32,7 +32,7 @@ enum RouterVault { static func read() -> String? { nil } }
         guard case .gestures(let typed) = read("type_text", "{\"text\":\"\u{201C}Caf\u{E9}\u{201D} " + String(repeating: "a", count: 300) + "\",\"submit\":true}") else { preconditionFailure() }
         precondition(typed.count == 4 && typed.last == .enter && typed.allSatisfy(FlightPolicy.supports))
         guard case .refused = read("type_text", #"{"text":"日本"}"#) else { preconditionFailure() }
-        let us = TypingLayout.selected(TypingLayout.defaultID)
+        let us = TypingLayout.selected(TypingLayout.usID)
         let turkishQ = TypingLayout.selected("tr-t-k0-osx-qwerty-var")
         let phrase = "İstanbul, Iğdır, Çeşme, Özgür, ŞÜKRÜ! 50 ₺"
         precondition(PhoneMove.typing(phrase.decomposedStringWithCanonicalMapping, layout: turkishQ) == [.text(phrase)])
@@ -42,6 +42,12 @@ enum RouterVault { static func read() -> String? { nil } }
         precondition(PhoneMove.typing("عربي", layout: .selected("ar-t-k0-osx")) == [.text("عربي")])
         precondition(PhoneMove.typing("Привет", layout: .selected("ru-t-k0-osx")) == [.text("Привет")])
         precondition(PhoneMove.typing("hello", layout: .screen) == nil)
+        // English keys can come out as Hebrew. Both AIs have a step for the next keyboard language,
+        // and are told of it only where they type with keys.
+        guard case .gestures(let next) = read("press", #"{"button":"keyboard_language"}"#), next == [.language] else { preconditionFailure() }
+        precondition(FlightPolicy.supports(.language) && !Gesture.language.navigation)
+        precondition(us.mending("X").contains("use X first") && us.mending("X").contains("use X once") && TypingLayout.screen.mending("X").isEmpty)
+        precondition(PhoneMove.manual(pixels: true, folds: false).contains("press with keyboard_language"))
         precondition(!PhoneMove.tools(pixels: false, layout: .screen).contains { $0["name"] as? String == "type_text" })
         precondition(us.refusal("Şükrü ş").contains("US keyboard doesn't have Ş ş."))
         let prefix = String(repeating: "a", count: 119)
