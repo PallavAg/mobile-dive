@@ -1124,8 +1124,9 @@ import AVFAudio
 /// SwiftUI may not have created its first window when the button is pressed.
 /// Keep one owner of setup, the local route and the call across both entry points.
 @MainActor enum ControlHost {
-    static let setup=FlightModel()
-    static let live=FlightLive()
+    // Both read the Keychain as they are made.
+    static let setup:FlightModel={FirstLaunch.settle();return FlightModel()}()
+    static let live:FlightLive={FirstLaunch.settle();return FlightLive()}()
 
     static func press(_ target:CallDestination) async throws {
         let received=ProcessInfo.processInfo.systemUptime

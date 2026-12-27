@@ -61,6 +61,7 @@ struct SessionVault {
     private var session = SessionVault().read()
     private(set) var lastInstructions:PilotInstructions?
     func restoreIfNeeded() {
+        FirstLaunch.settle()
         if session == nil && !busy { session = vault.read() }
     }
     private(set) var busy = false
