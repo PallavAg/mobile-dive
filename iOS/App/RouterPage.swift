@@ -25,6 +25,8 @@ struct RouterButtons: View {
     let paste: (String) async -> String?
     @State private var trouble: String?
     @State private var checking = false
+    /// What was on the clipboard, until its owner has seen it and said yes.
+    @State private var found: String?
     var body: some View {
         VStack(spacing: 6) {
             if let trouble {
@@ -36,14 +38,24 @@ struct RouterButtons: View {
                 .accessibilityIdentifier("router.paste")
         }
         .frame(maxWidth: 480).frame(maxWidth: .infinity).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 6)
+        .alert("Is this your key?", isPresented: Binding(get: { found != nil }, set: { if !$0 { found = nil } }), presenting: found) { key in
+            Button("Use this key") { save(key) }
+            Button("Cancel", role: .cancel) {}
+        } message: { key in
+            Text(verbatim: "\(RouterCatalog.ends(key))\n\nOther apps and websites can change what you copied. Only continue if this matches your key. Your calls will use its account, and it replaces any saved key.")
+        }
     }
+    /// Any app or website can write the clipboard, so nothing is saved from here.
     private func add() {
         guard let key = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines), key.hasPrefix("sk-or-") else {
             trouble = "Copy a key from openrouter.ai first. It starts with sk-or-."
             return
         }
-        checking = true
         trouble = nil
+        found = key
+    }
+    private func save(_ key: String) {
+        checking = true
         Task {
             trouble = await paste(key)
             checking = false

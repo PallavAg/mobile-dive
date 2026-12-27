@@ -20,3 +20,9 @@ swiftc -swift-version 5 -parse-as-library \
 if grep -A2 'didReceive response' iOS/App/SessionNotices.swift | grep -q async; then
     echo 'Answer notification taps with a completion handler on the main thread' >&2; exit 1
 fi
+# Any app or website can write the clipboard. A key from there is shown to its
+# owner first, and only their yes saves it.
+if sed -n '/func add()/,/^    }$/p' iOS/App/RouterPage.swift | grep -Eq 'paste\(|save\(' ||
+    ! grep -q 'Button("Use this key") { save(key) }' iOS/App/RouterPage.swift; then
+    echo 'Show a copied OpenRouter key to its owner before saving it' >&2; exit 1
+fi
