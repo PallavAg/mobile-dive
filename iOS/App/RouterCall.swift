@@ -841,7 +841,8 @@ import Foundation
             over = true
             return outcome(true, "The owner got it.")
         case .confirm(let question):
-            return outcome(true, await consent(question) ? "The owner allows it." : "The owner says no. Don't do it.")
+            // A no, or no answer, fails the step, so the rest of this answer isn't done.
+            return await consent(question) ? outcome(true, "The owner allows it.") : outcome(false, "The owner says no. Don't do it.")
         case .hangUp(let quoted):
             if PhoneMove.farewell(quoted, heard: words), line.mayHangUp() { over = true; onHangup?(); return outcome(true) }
             return outcome(false, "The owner didn't ask to end the call.")
