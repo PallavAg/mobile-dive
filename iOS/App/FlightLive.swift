@@ -224,7 +224,7 @@ import AVFAudio
         fault=problem
         guard problem != nil || path != nil else {return}
         report=(path ?? FlightPath()).report(problem)
-        // The words and steps of a call belong only in this AI's own report.
+        // The steps of a call belong only in this AI's own report.
         if brain == .phone {report=MindReport.text(problem,connection:report)}
     }
 
@@ -826,13 +826,13 @@ import AVFAudio
         tell(top)
         supervise(id)
     }
-    /// Without the app in front, a report of steps says little.
+    /// Which app is in front, for the call. The log only says that it changed.
     private func tell(_ front:Int32) {
         guard brain == .phone,let driver else {return}
         (session as? RouterCall)?.front=""
         Task {
             guard let name=await driver.name(of:front) else {return}
-            MindLog.add("in front: \(name)")
+            MindLog.add(name == "home screen" ? "in front: home screen" : "in front: an app")
             if pid==front {(session as? RouterCall)?.front=name}
         }
     }

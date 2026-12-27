@@ -2,12 +2,15 @@ import Foundation
 import MetricKit
 import UIKit
 
-/// What the AI on this phone heard, chose and did, line by line, so its owner
-/// can copy it all at once. Written straight to a file, so it survives a crash.
-/// Only used with that AI. No pictures, no accounts, no pairing data.
+/// How the AI on this phone got on, line by line, so its owner can copy it all
+/// at once. Written straight to a file, so it survives a crash. Only used with
+/// that AI. The report gets sent to others, so nothing that was said, typed or
+/// on the screen goes in, only its `size`. No pictures, no accounts, no pairing data.
 enum MindLog {
     private static let queue = DispatchQueue(label: "mind-log")
-    private static let file = URL.applicationSupportDirectory.appending(path: "on-this-iphone.log")
+    private static let file = URL.applicationSupportDirectory.appending(path: "on-this-iphone-2.log")
+    /// Older builds wrote everything said and typed in here.
+    private static let former = URL.applicationSupportDirectory.appending(path: "on-this-iphone.log")
     nonisolated(unsafe) private static var handle: FileHandle?
     private static let clock: DateFormatter = {
         let clock = DateFormatter()
@@ -48,16 +51,13 @@ enum MindLog {
         let kept = data.suffix(300_000)
         try? Data(kept[(kept.firstIndex(of: 10).map { $0 + 1 } ?? kept.startIndex)...]).write(to: file, options: [.completeFileProtectionUntilFirstUserAuthentication])
     }
-    /// An answer of the model without its frame, so that a whole call fits into one report.
-    static func brief(_ answer: String) -> String {
-        var text = answer
-        for (mark, sign) in ["<think>": "", "</think>": " ", "<summary>": "“", "</summary>": "” ", "<tool_call>": "", "</tool_call>": ""] { text = text.replacingOccurrences(of: mark, with: sign) }
-        return text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    }
+    /// All the log may say about words: they can be a password, a code or a message.
+    static func size(_ words: String) -> String { "\(words.count) characters" }
     static func began(_ words: String) { add("=== \(open) · \(words)") }
     static func ended(_ words: String) { add("=== \(shut) · \(words)") }
     /// At launch: a call without an end means iOS or a crash closed the app.
     static func woke() {
+        try? FileManager.default.removeItem(at: former)
         defer { add("=== \(opened) · \(FlightReport.heading(nil)) · \(vitals())") }
         let lines = read().split(separator: "\n")
         guard let last = lines.last(where: { $0.contains("=== ") && !$0.contains(opened) || $0.contains("preparing part") || $0.contains("prepared part") }) else { return }

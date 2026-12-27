@@ -20,3 +20,9 @@ swiftc -swift-version 5 -parse-as-library \
 if grep -A2 'didReceive response' iOS/App/SessionNotices.swift | grep -q async; then
     echo 'Answer notification taps with a completion handler on the main thread' >&2; exit 1
 fi
+# The log of the AI on this phone gets copied and sent. What was said, typed or
+# on the screen goes in only through MindLog.size.
+if grep -nE '(note|over|MindLog\.add)\(.*(“|front: \\\(|\\\((words|scrap\.words|guess|whole|question|keys|sum\.keys|item\.text|flipped|steps\[0\]\.arguments|step\.arguments|trail\.words|answer\.text)\))' \
+    iOS/App/{RouterCall,PhoneEars,FlightLive}.swift | grep -v 'if here == nil'; then
+    echo 'Log only the length of what was said, typed or on the screen' >&2; exit 1
+fi
