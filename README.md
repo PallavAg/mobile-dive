@@ -57,9 +57,9 @@ ScreenCaptureKit captures the screen and microphone. WebRTC connects directly to
 
 ### Typing in other languages
 
-Mobile Dive types on a US keyboard. If your iPhone uses another one, choose it in **Settings → Keyboard**. There are 115, checked against the layouts in iOS 27.2 but not yet on a real iPhone. For Chinese, Japanese, Korean or anything else, choose **On-screen keyboard**, which taps the keys it sees.
+Mobile Dive types as a keyboard that is plugged in, on the keyboards your iPhone has. With English and Hebrew it types English text on the English one and Hebrew text on the Hebrew one. Skydive and OpenRouter models look at the keyboard before typing and switch its language themselves, as Control-Space does. If text still comes out in the wrong alphabet, they erase it, switch and type again. Switching was seen on an iPhone with English and Hebrew.
 
-An iPhone with keyboards in two languages can read those keys in the wrong one, so English comes out as Hebrew. Skydive and OpenRouter models now look at the keyboard before typing and switch its language themselves, as Control-Space does on a keyboard that is plugged in. If text still comes out wrong, they erase it, switch and type again. Seen on an iPhone Duo with English and Hebrew.
+**Settings → Keyboard** shows which keyboards it found. If yours has another arrangement of keys, such as Dvorak or Hebrew QWERTY, choose it there instead. There are 115, checked against the layouts in iOS 27.2 but mostly not yet on a real iPhone. For Chinese, Japanese, Korean or anything else, choose **On-screen keyboard**, which taps the keys it sees.
 
 [Architecture and device tests](Docs/Architecture.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE) · [Licenses and credits](NOTICE)
 

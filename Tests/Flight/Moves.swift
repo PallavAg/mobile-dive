@@ -32,7 +32,7 @@ enum RouterVault { static func read() -> String? { nil } }
         guard case .gestures(let typed) = read("type_text", "{\"text\":\"\u{201C}Caf\u{E9}\u{201D} " + String(repeating: "a", count: 300) + "\",\"submit\":true}") else { preconditionFailure() }
         precondition(typed.count == 4 && typed.last == .enter && typed.allSatisfy(FlightPolicy.supports))
         guard case .refused = read("type_text", #"{"text":"日本"}"#) else { preconditionFailure() }
-        let us = TypingLayout.selected(TypingLayout.defaultID)
+        let us = TypingLayout.selected(TypingLayout.usID)
         let turkishQ = TypingLayout.selected("tr-t-k0-osx-qwerty-var")
         let phrase = "İstanbul, Iğdır, Çeşme, Özgür, ŞÜKRÜ! 50 ₺"
         precondition(PhoneMove.typing(phrase.decomposedStringWithCanonicalMapping, layout: turkishQ) == [.text(phrase)])

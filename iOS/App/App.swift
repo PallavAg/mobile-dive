@@ -20,6 +20,7 @@ import SwiftUI
             root
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) {
                     _ in live.foreground()
+                    TypingLayout.look()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                     live.controls.publish()
@@ -134,5 +135,12 @@ struct FlightView: View {
             NotificationCenter.default.publisher(
                 for: UIApplication.protectedDataWillBecomeUnavailableNotification)
         ) { _ in model.stop() }
+    }
+}
+
+extension TypingLayout {
+    /// The owner may have added a keyboard in Settings since the app was last in front.
+    @MainActor static func look() {
+        UserDefaults.standard.set(UITextInputMode.activeInputModes.compactMap(\.primaryLanguage), forKey: seen)
     }
 }

@@ -75,9 +75,18 @@ enum FlightPolicy {
         }
         flush()
         guard steps.allSatisfy({ FlightPolicy.supports($0, layout: layout) }) else { return nil }
+        guard FlightPolicy.oneKeyboard(steps, among: layout.maps) else { return nil }
         return steps
     }
 
+    /// Each piece is typed by itself later, on the keyboard `pick` gives it. All of them
+    /// have to get the one the whole text gets, or a piece lands on a keyboard that isn't showing.
+    static func oneKeyboard(_ steps: [Gesture], among maps: [TypingLayout]) -> Bool {
+        let pieces = steps.compactMap { if case .text(let text) = $0 { text } else { nil } }
+        guard maps.count > 1, pieces.count > 1 else { return true }
+        guard let whole = TypingLayout.pick(pieces.joined(), among: maps) else { return false }
+        return pieces.allSatisfy { TypingLayout.pick($0, among: maps)?.id == whole.id }
+    }
     static func supports(_ input:Gesture)->Bool {
         supports(input, layout: .current)
     }
