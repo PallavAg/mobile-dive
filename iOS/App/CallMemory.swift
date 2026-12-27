@@ -16,7 +16,25 @@ final class CallMemory {
     private var number = 0, revision = 0, next = 1
     private var last: String?
     private var tasks = [Int: [String: Any]](), files = [String: [String: Any]]()
-    private var items = [(id: String, body: [String: Any])]()
+    // Index by protocol ID without losing insertion order. Avoid serializing
+    // anything on a normal call: encoding is only needed on a reconnect.
+    private struct Note {
+        let created: Double
+        var body: [String: Any]?
+        var encoded: Data?
+
+        mutating func bytes() -> Data? {
+            if let encoded { return encoded }
+            guard let body, let data = try? JSONSerialization.data(withJSONObject: body) else { return nil }
+            self.body = nil
+            encoded = data
+            return data
+        }
+    }
+    private var items = [String: Note]()
+    private var order = [String]()
+    private var dirty = false
+    private var offeredCount = 0
     private var parts = [String: [Int: Data]]()
     /// The notes this call was offered. Later ones it already has.
     private var pages = [Data]()
@@ -33,23 +51,29 @@ final class CallMemory {
     func offer() -> [String: Any] {
         number += 1
         parts.removeAll()
-        // The newest notes, as many as fit, newest first.
-        var room = Self.most, kept = [[String: Any]]()
-        for item in items.reversed() {
-            room -= (try? JSONSerialization.data(withJSONObject: item.body).count) ?? 0
-            guard room > 0 else { break }
-            kept.append(item.body)
-        }
-        kept = kept.enumerated().sorted {
-            let a = Self.time($0.element), b = Self.time($1.element)
-            return a == b ? $0.offset < $1.offset : a > b
-        }.map(\.element)
-        pages = Self.packed(kept)
-        return ["history": ["id": UUID().uuidString.lowercased(), "number": number, "remaining_items": kept.count,
+        if dirty { rebuild() }
+        return ["history": ["id": UUID().uuidString.lowercased(), "number": number, "remaining_items": offeredCount,
                             "resume": false, "retention_days": 30],
                 "state_snapshot": ["version": 1, "revision": revision, "last_update_id": last as Any? ?? NSNull(), "next_task_id": next,
                                    "tasks": tasks.sorted { $0.key < $1.key }.map(\.value),
                                    "files": files.sorted { $0.key < $1.key }.map(\.value)]]
+    }
+
+    /// An update must not change the snapshot already offered. Rebuild only
+    /// at the next offer, reusing the exact bytes of every unchanged note.
+    private func rebuild() {
+        var room = Self.most, kept = [(created: Double, index: Int, data: Data)]()
+        for index in order.indices.reversed() {
+            let id = order[index]
+            guard let created = items[id]?.created, let data = items[id]?.bytes() else { continue }
+            room -= data.count
+            guard room > 0 else { break }
+            kept.append((created, index, data))
+        }
+        kept.sort { $0.created == $1.created ? $0.index > $1.index : $0.created > $1.created }
+        pages = Self.packed(kept.map(\.data))
+        offeredCount = kept.count
+        dirty = false
     }
 
     /// What to send back, or nothing if the message isn't about this.
@@ -83,13 +107,24 @@ final class CallMemory {
         for file in list("upsert_files") { if let id = file["id"] as? String { files[id] = file } }
         for item in list("upsert_items") {
             guard let id = item["id"] as? String else { continue }
-            if let known = items.lastIndex(where: { $0.id == id }) { items[known].body = item } else { items.append((id, item)) }
+            if items[id] == nil { order.append(id) }
+            items[id] = Note(created: item["created"] as? Double ?? 0, body: item)
+            dirty = true
         }
         for id in update["delete_task_ids"] as? [Int] ?? [] { tasks[id] = nil }
         for id in update["delete_file_ids"] as? [String] ?? [] { files[id] = nil }
         let gone = Set(update["delete_item_ids"] as? [String] ?? [])
-        if !gone.isEmpty { items.removeAll { gone.contains($0.id) } }
-        if items.count > 8000 { items.removeFirst(2000) }
+        if !gone.isEmpty {
+            for id in gone { items[id] = nil }
+            order.removeAll { gone.contains($0) }
+            dirty = true
+        }
+        if order.count > 8000 {
+            let drop = max(2000, order.count - 8000)
+            for id in order.prefix(drop) { items[id] = nil }
+            order.removeFirst(drop)
+            dirty = true
+        }
         revision = (update["base_revision"] as? Int ?? revision) + 1
         last = id
         next = max(next, update["next_task_id"] as? Int ?? 0)
@@ -108,19 +143,17 @@ final class CallMemory {
         return body?["update"] as? [String: Any] ?? body
     }
 
-    private static func time(_ item: [String: Any]) -> Double { item["created"] as? Double ?? 0 }
-
-    private static func packed(_ items: [[String: Any]]) -> [Data] {
+    private static func packed(_ items: [Data]) -> [Data] {
         var pages = [Data](), body = Data()
         func finish() {
             guard !body.isEmpty else { return }
             if let page = gzip(body + Data("]".utf8)) { pages.append(page) }
             body = Data()
         }
-        for item in items {
-            guard let one = try? JSONSerialization.data(withJSONObject: item) else { continue }
+        for one in items {
             if body.count + one.count + 2 > page { finish() }
-            body += Data((body.isEmpty ? "[" : ",").utf8) + one
+            body.append(body.isEmpty ? 0x5b : 0x2c)
+            body.append(one)
         }
         finish()
         return pages
