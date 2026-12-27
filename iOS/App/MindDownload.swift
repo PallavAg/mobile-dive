@@ -16,6 +16,8 @@ actor MindDownload {
         setup.timeoutIntervalForResource = 3 * 3600
         setup.waitsForConnectivity = true
         setup.httpMaximumConnectionsPerHost = 4
+        // Sent as they are, so the bytes counted are the bytes stored.
+        setup.httpAdditionalHeaders = ["Accept-Encoding": "identity"]
         return URLSession(configuration: setup)
     }()
     static let bytes = MindFiles.parts.reduce(0) { $0 + $1.size }
@@ -84,8 +86,16 @@ actor MindDownload {
         }
     }
     private func get(_ index: Int) async throws -> URL {
-        let watch = Watch { [weak self] count in Task { await self?.moved(index, count) } }
-        let (file, response) = try await http.download(from: URL(string: MindFiles.release + MindFiles.parts[index].name)!, delegate: watch)
+        let part = MindFiles.parts[index]
+        let watch = Watch(most: Int64(part.size)) { [weak self] count in Task { await self?.moved(index, count) } }
+        let file: URL, response: URLResponse
+        do {
+            (file, response) = try await http.download(from: URL(string: MindFiles.release + part.name)!, delegate: watch)
+        } catch let error as URLError where error.code == .cancelled {
+            // Stopped by the owner, or by the watch.
+            try Task.checkCancellation()
+            throw FlightFault.session("Part of the AI arrived damaged. Try again.").traced("not the listed \(part.size) bytes")
+        }
         watch.stop()
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             try? FileManager.default.removeItem(at: file)
@@ -131,15 +141,23 @@ actor MindDownload {
         }
     }
 
-    /// Says how far one download is, a few times a second.
+    /// Says how far one download is, a few times a second, and stops one that
+    /// is larger than its part, before it fills the phone.
     private final class Watch: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        private let most: Int64
         private let tell: @Sendable (Int64) -> Void
         private var clock: Task<Void, Never>?
-        init(_ tell: @escaping @Sendable (Int64) -> Void) { self.tell = tell }
+        init(most: Int64, _ tell: @escaping @Sendable (Int64) -> Void) { self.most = most; self.tell = tell }
         func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-            let tell = tell
+            let tell = tell, most = most
             clock = Task { [weak task] in
                 while !Task.isCancelled, let task, task.state != .completed {
+                    // Compressed, it could unpack to any size.
+                    let coding = (task.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Encoding") ?? "identity"
+                    guard coding.lowercased() == "identity", max(task.countOfBytesReceived, task.countOfBytesExpectedToReceive) <= most else {
+                        task.cancel()
+                        return
+                    }
                     tell(task.countOfBytesReceived)
                     try? await Task.sleep(for: .milliseconds(400))
                 }
