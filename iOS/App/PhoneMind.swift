@@ -234,6 +234,7 @@ import DiveMind
         tested = nil
         jam = nil
         state = .waiting
+        MindLog.clear()
         MindLog.add("removed")
     }
 

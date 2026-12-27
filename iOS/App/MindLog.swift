@@ -34,19 +34,36 @@ enum MindLog {
             if handle == nil {
                 try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
                 if !FileManager.default.fileExists(atPath: file.path) {
-                    FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+                    FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUnlessOpen])
                 }
                 trim()
-                handle = try? FileHandle(forWritingTo: file)
+                handle = try? opening()
                 _ = try? handle?.seekToEnd()
             }
             try? handle?.write(contentsOf: Data(line.utf8))
         }
     }
+    /// Kept out of every backup, or not written at all. Locked, only a log that
+    /// is open already goes on. Also covers one from an older build.
+    private static func opening() throws -> FileHandle {
+        var place = file, values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try place.setResourceValues(values)
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: file.path)
+        return try FileHandle(forWritingTo: file)
+    }
+    /// Goes with the AI it is about.
+    static func clear() {
+        queue.sync {
+            try? handle?.close()
+            handle = nil
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
     private static func trim() {
         guard let data = try? Data(contentsOf: file), data.count > 600_000 else { return }
         let kept = data.suffix(300_000)
-        try? Data(kept[(kept.firstIndex(of: 10).map { $0 + 1 } ?? kept.startIndex)...]).write(to: file, options: [.completeFileProtectionUntilFirstUserAuthentication])
+        try? Data(kept[(kept.firstIndex(of: 10).map { $0 + 1 } ?? kept.startIndex)...]).write(to: file, options: [.completeFileProtectionUnlessOpen])
     }
     /// An answer of the model without its frame, so that a whole call fits into one report.
     static func brief(_ answer: String) -> String {
