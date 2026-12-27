@@ -70,6 +70,9 @@ struct Connection: Codable {
 enum Gesture:Codable, Equatable {
     case tap(Double,Double), hold(Double,Double,Double), drag(Double,Double,Double,Double,Double), text(String), enter, erase
     case home, spotlight, switcher, open(String)
+    /// The next of the phone's keyboard languages, as Control-Space on a keyboard.
+    /// iOS reads keys through the language an app last used, which nothing here can see.
+    case language
     /// A web address, in Safari.
     case page(String)
     /// Long enough for iOS to open a menu.
@@ -112,7 +115,7 @@ enum Gesture:Codable, Equatable {
         case .text(let s):return !LaunchName.reserved(s) && (1...128).contains(s.utf8.count) && !s.unicodeScalars.contains{CharacterSet.controlCharacters.contains($0)}
         case .open(let name):return LaunchName.valid(name)
         case .page(let address):return (address.hasPrefix("https://") || PhoneSetting.addresses.contains(address)) && address.utf8.count<=600 && address.unicodeScalars.allSatisfy{$0.isASCII && $0.value>32}
-        case .home,.spotlight,.switcher,.enter,.erase:return true
+        case .home,.spotlight,.switcher,.enter,.erase,.language:return true
         }
     }
 }
