@@ -77,6 +77,8 @@ enum RouterVault { static func read() -> String? { nil } }
         // A name can carry how it runs, and an unlisted one still says who made it.
         precondition(RouterCatalog.find("openai/x:nitro", in: list)?.id == "openai/x:nitro" && RouterCatalog.find("openai/y", in: list) == nil)
         precondition(RouterModel.named("acme/seer").maker == "Acme")
+        // A copied key is recognized by its ends, without showing the rest.
+        precondition(RouterCatalog.ends("sk-or-v1-abc" + String(repeating: "0", count: 57) + "wxyz") == "sk-or-v1-abc…wxyz")
         // The AI on this phone writes its steps in its own words.
         func step(_ action: String, _ say: String = "Tap it.") -> MindStep? { MindStep("Maybe {\"action_type\":\"wait\"}</think>\n\n<summary>\(say)</summary>\n<tool_call>\(action)</tool_call>") }
         let press = step(#"{"action_type":"click","coordinate":[500, 411]}"#)!

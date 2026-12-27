@@ -194,6 +194,8 @@ enum RouterCatalog {
               let body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["data"] as? [String: Any] else { return nil }
         return body["limit_remaining"] as? Double
     }
+    /// Both ends of a key, enough for its owner to recognize it.
+    static func ends(_ key: String) -> String { "\(key.prefix(12))…\(key.suffix(4))" }
     static func accepts(_ key: String) async throws -> Bool {
         (try await about(key).1 as? HTTPURLResponse)?.statusCode == 200
     }
