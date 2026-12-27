@@ -16,16 +16,22 @@ import CryptoKit
     var callback: String { "http://" + host + path }
     private let state = UUID().uuidString
     let verifier = UUID().uuidString + UUID().uuidString
-    private let listener: NWListener
+    private let listeners: [NWListener]
+    private var ready: Set<Int> = []
     private var clients: [NWConnection] = []
     private let events = AsyncThrowingStream<String, Error>.makeStream()
     private var finished = false
 
     init(_ place: Place = .chatGPT) throws {
         self.place = place
-        let params = NWParameters.tcp
-        params.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:place == .openRouter ? 1456 : 1455)
-        listener = try NWListener(using:params)
+        // The browser may take localhost to either loopback address, so OpenRouter's
+        // redirect needs both. One left free could be answered by another app.
+        let hosts: [NWEndpoint.Host] = place == .openRouter ? ["127.0.0.1","::1"] : ["127.0.0.1"]
+        listeners = try hosts.map { host in
+            let params = NWParameters.tcp
+            params.requiredLocalEndpoint = .hostPort(host:host,port:place == .openRouter ? 1456 : 1455)
+            return try NWListener(using:params)
+        }
     }
 
     func authorizeURL(client:String) -> URL {
@@ -48,31 +54,36 @@ import CryptoKit
         defer {
             finished = true
             timeout.cancel()
-            listener.cancel()
+            listeners.forEach { $0.cancel() }
             clients.forEach { $0.cancel() }
             clients.removeAll()
             events.continuation.finish()
         }
-        listener.stateUpdateHandler = { [weak self] status in
-            Task { @MainActor in
-                guard let self, !self.finished else { return }
-                switch status {
-                case .ready: onReady()
-                case .failed, .waiting:
-                    self.events.continuation.finish(throwing:GlideError.account("Sign-in isn’t available. Close any other sign-in windows and retry."))
-                default: break
+        for (index, listener) in listeners.enumerated() {
+            listener.stateUpdateHandler = { [weak self] status in
+                Task { @MainActor in
+                    guard let self, !self.finished else { return }
+                    switch status {
+                    case .ready:
+                        // Open the browser only once this app holds every address.
+                        self.ready.insert(index)
+                        if self.ready.count == self.listeners.count { onReady() }
+                    case .failed, .waiting:
+                        self.events.continuation.finish(throwing:GlideError.account("Sign-in isn’t available. Close any other sign-in windows and retry."))
+                    default: break
+                    }
                 }
             }
-        }
-        listener.newConnectionHandler = { [weak self] connection in
-            Task { @MainActor in
-                guard let self, !self.finished, self.clients.count < 8 else { connection.cancel(); return }
-                self.clients.append(connection)
-                connection.start(queue:.main)
-                self.read(connection,Data())
+            listener.newConnectionHandler = { [weak self] connection in
+                Task { @MainActor in
+                    guard let self, !self.finished, self.clients.count < 8 else { connection.cancel(); return }
+                    self.clients.append(connection)
+                    connection.start(queue:.main)
+                    self.read(connection,Data())
+                }
             }
+            listener.start(queue:.main)
         }
-        listener.start(queue:.main)
         for try await code in events.stream { try Task.checkCancellation(); return code }
         throw CancellationError()
     }
