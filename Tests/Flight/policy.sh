@@ -15,6 +15,10 @@ swiftc -swift-version 5 -parse-as-library \
 swiftc -swift-version 5 -parse-as-library \
     iOS/App/AirplaneStep.swift "$work/Phase.swift" Tests/Flight/Steps.swift -o "$work/steps"
 "$work/steps"
+# Deleting the app leaves its Keychain items. A new install must not use them.
+sed '/^import UIKit$/d' iOS/App/FirstLaunch.swift > "$work/FirstLaunch.swift"
+swiftc -swift-version 5 -parse-as-library "$work/FirstLaunch.swift" Tests/Flight/Reinstall.swift -o "$work/reinstall"
+"$work/reinstall"
 # Build 23 crashed on every notification tap. The async form of this callback
 # finishes off the main thread, and iOS ends an app that does that.
 if grep -A2 'didReceive response' iOS/App/SessionNotices.swift | grep -q async; then
