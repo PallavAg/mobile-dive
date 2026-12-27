@@ -217,7 +217,7 @@ import Foundation
         guard active, !words.isEmpty, words.utf8.count <= 4000 else { return false }
         quietAt = now
         goesOn = false
-        if here != nil { note("typed “\(words)”"); if ordered(words) { return true } }
+        if here != nil { note("typed \(MindLog.size(words))"); if ordered(words) { return true } }
         begin(words, gate: Gate(open: true))
         return true
     }
@@ -244,7 +244,7 @@ import Foundation
             #endif
             quietAt = microphone.lastLoud
             if here != nil {
-                note("heard “\(words)”")
+                note("heard \(MindLog.size(words))")
                 heardAt = 0
                 guard let wanted = wanted(words) else {
                     if stage.kind == .hearing { idle() }
@@ -292,7 +292,7 @@ import Foundation
         let words = OwnerWords.core(OwnerWords.mend(words))
         let busy = work != nil
         // "Do 96 times 159" was taken for no request, and now they say "you do it".
-        if !busy, let scrap, now - scrap.at < 60, OwnerWords.insists(words) { self.scrap = nil; note("so “\(scrap.words)”"); return scrap.words }
+        if !busy, let scrap, now - scrap.at < 60, OwnerWords.insists(words) { self.scrap = nil; note("so the sentence before counts"); return scrap.words }
         // Quiet voices are written down too, long after anything was loud.
         let since = now - microphone.lastLoud, near = since < 2.2
         var kind = OwnerWords.kind(words, busy: busy), whole = words
@@ -410,7 +410,7 @@ import Foundation
         let started = now
         ahead = (app, Task { [weak self] in
             let ok = await self?.deliver([WebPlace.address(app).map(Gesture.page) ?? .open(app)]) == true
-            if let self { note(String(format: "opened %@ while listening: %@ after %.2fs", app, ok ? "yes" : "no", now - started)) }
+            if let self { note(String(format: "opened an app while listening: %@ after %.2fs", ok ? "yes" : "no", now - started)) }
             return ok
         })
     }
@@ -451,7 +451,12 @@ import Foundation
 
     // MARK: Working
 
-    private struct Step { var id = ""; var name = ""; var arguments = ""; var done = false }
+    private struct Step {
+        var id = ""; var name = ""; var arguments = ""; var done = false
+        private static let known: Set = ["tap", "press_and_hold", "scroll", "type_text", "open_app", "press", "drag", "wait", "reply", "confirm", "hang_up", "ignore"]
+        /// For counts and the log. Any other name is the model's own text.
+        var kind: String { Self.known.contains(name) ? name : "other" }
+    }
     private struct Outcome { let step: Step; let ok: Bool; let note: String }
 
     private func serve(_ words: String, gate: Gate, ahead: (app: String, done: Task<Bool, Never>)? = nil) async {
@@ -628,7 +633,7 @@ import Foundation
             guard await gate.wait(), active, !Task.isCancelled else { return }
             keep()
             let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            note(String(format: "%@: asked %.2fs after the voice, first step %.2fs, all %.2fs", steps.isEmpty ? "words" : steps.map(\.name).joined(separator: "+"),
+            note(String(format: "%@: asked %.2fs after the voice, first step %.2fs, all %.2fs", steps.isEmpty ? "words" : steps.map(\.kind).joined(separator: "+"),
                                   asked - quietAt, (first == 0 ? now : first) - asked, now - asked))
             if timings.count > 200 { timings.removeFirst(100) }
             if turn == 0 { requests += 1; firsts.append((first == 0 ? now : first) - quietAt) } else if before > 0 { paces.append((first == 0 ? now : first) - before) }
@@ -643,7 +648,9 @@ import Foundation
             if here != nil, let choice {
                 let result = outcomes.first
                 trail.did(choice, trouble: result?.ok == false ? result?.note : nil)
-                note("step \(trail.count): \(steps[0].name) \(steps[0].arguments) \(result?.ok == true ? "ok" : "FAILED") \(result?.note ?? "")")
+                // What it types can be a password, and the places it taps a code. The reason typing failed quotes letters of the text.
+                let typed = choice.types.map { ", " + MindLog.size($0) }
+                note("step \(trail.count): \(steps[0].kind)\(typed ?? "") \(result?.ok == true ? "ok" : "FAILED") \(typed == nil ? result?.note ?? "" : "")")
             }
             history.append(["role": "assistant", "content": said, "tool_calls": steps.map {
                 ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": $0.arguments.isEmpty ? "{}" : $0.arguments]] as [String: Any]
@@ -657,7 +664,7 @@ import Foundation
             if over, moved == 0 { finished = true; trail.end(answered, now: now); return }
             if here != nil, trail.stuck {
                 let page = browsing ? trail.rescue() : nil
-                note("going in circles" + (page.map { ", so to \(WebPlace.name($0))" } ?? ""))
+                note("going in circles" + (page == nil ? "" : ", so to another page"))
                 counters["circles", default: 0] += 1
                 let sent = now
                 if let page, await deliver([.page(page)]) {
@@ -755,20 +762,20 @@ import Foundation
             var item = await find(name, within: 0), how = "tapped"
             if item == nil, let known = await known(name) { item = known; how = "by its name in iOS, tapped" }
             if item == nil, patient { item = await find(name, within: 1.5) }
-            guard let item else { return over("nothing or more than one thing is named “\(name)”", .no) }
+            guard let item else { return over("nothing or more than one thing has that name", .no) }
             if MindStep.costs(item.text), !(await consent("Tap “\(item.text)”?")) { tell("OK, I left it."); return over("not allowed", .left) }
             await hush()
             guard !Task.isCancelled else { return .no }
             glanced = nil
             here?.look(nil)
-            return await touch(item.on == nil ? item.spot : item.knob) ? over("\(how) “\(item.text)”", .done) : over("“\(item.text)” did nothing", .no)
+            return await touch(item.on == nil ? item.spot : item.knob) ? over(how, .done) : over("the tap did nothing", .no)
         case .keys(let keys):
-            return await type(keys) ? over("keys \(keys)", .done) : over("no keys found", .no)
+            return await type(keys) ? over("\(keys.count) keys", .done) : over("no keys found", .no)
         case .sum(let sum):
             if sum.shown, !calculator { let sent = now; if await deliver([.open("Calculator")]) { await settle(since: sent, least: 0.3, most: 2.2) } }
             if sum.shown || calculator { _ = await type("CC" + sum.keys + "=") }
             tell(sum.told)
-            return over("sum \(sum.keys)", .done)
+            return over("a sum", .done)
         case .page(let name, let address):
             return await deliver([.page(address)]) ? over("Settings, \(name)", .done) : over("Settings didn't open", .no)
         case .set(let setting, let on):
@@ -815,7 +822,7 @@ import Foundation
     private func tell(_ words: String) {
         answered = words
         said = words
-        if here != nil { note("said “\(words)”") }
+        if here != nil { note("said \(MindLog.size(words))") }
         line.said(words, question: words.hasSuffix("?"))
         if SpeechChoice.aloud {
             let said = Self.words(words)
@@ -829,8 +836,7 @@ import Foundation
     private var repairTold = false
 
     private func carryOut(_ step: Step, words: String, first: Bool, moved: inout Double, jumped: inout Bool, patience: inout Double, over: inout Bool) async -> Outcome {
-        let known = ["tap", "press_and_hold", "scroll", "type_text", "open_app", "press", "drag", "wait", "reply", "confirm", "hang_up", "ignore"].contains(step.name)
-        counters[known ? step.name : "other", default: 0] += 1
+        counters[step.kind, default: 0] += 1
         func outcome(_ ok: Bool, _ note: String = "") -> Outcome { Outcome(step: step, ok: ok, note: note) }
         if let kind = CallStage.Kind(step: step.name) { show(kind, choice?.say) }
         switch PhoneMove.read(step.name, step.arguments.isEmpty ? "{}" : step.arguments, size: hands.pixels ? shown?.size ?? (1000, 1000) : (1000, 1000)) {
@@ -848,7 +854,7 @@ import Foundation
         case .look(let seconds): patience = seconds; return outcome(true)
         case .tap(let x, let y):
             #if DEBUG
-            note("tap \(step.arguments)")
+            if here == nil { note("tap \(step.arguments)") }
             #endif
             if let why = outdated(x, y, first: first) { counters["moved", default: 0] += 1; return outcome(false, why) }
             moved = now
@@ -1060,11 +1066,12 @@ import Foundation
                         self.think(slowly: thinking)
                         let answer = try await here.ask(shown.image, self.trail.words, thinking: thinking)
                         if awake { self.spans[thinking]?.append(self.now - asked) }
-                        self.note("model \(number): \(answer.note) · \(MindLog.vitals())\n\(MindLog.brief(answer.text))")
-                        return MindStep(answer.text)
+                        let step = MindStep(answer.text)
+                        self.note("model \(number): \(answer.note) · \(step == nil ? "no step" : "a step") in \(MindLog.size(answer.text)) · \(MindLog.vitals())")
+                        return step
                     }
                     // The steps so far are in the log already.
-                    if logged != trail.request { logged = trail.request; note("asking \(number): \(trail.words)") } else if watch { note("asking \(number)\(trail.stands ? ", nothing changed" : "")") }
+                    if logged != trail.request { logged = trail.request; note("asking \(number): \(MindLog.size(trail.words))") } else if watch { note("asking \(number)\(trail.stands ? ", nothing changed" : "")") }
                     let byName = here.thinks ? nil : try await named(here, shown.image, number)
                     var step = byName
                     if step == nil { step = try await read(here.thinks) }
@@ -1082,7 +1089,7 @@ import Foundation
                     choice = step
                     var move = step.move
                     if !trail.allowed, let question = step.question(for: trail.request) ?? (byName.map { $0.kind == "click" && MindStep.costs($0.say) } == true ? step.say : nil) {
-                        note("asking the owner: \(question)")
+                        note("asking the owner first")
                         if await consent(question) { trail.allowed = true } else { move = ("reply", ["text": "OK, I left it."]) }
                     }
                     try Task.checkCancellation()
@@ -1113,7 +1120,7 @@ import Foundation
         }
         // The switch it touched is where its owner wants it.
         if let want = trail.wants, let flipped, let item = all.items?.first(where: { $0.label == flipped }), item.on == want {
-            note(String(format: "names \(number): “%@” is %@ now, read in %.2fs", flipped, want ? "on" : "off", read))
+            note(String(format: "names \(number): the switch is %@ now, read in %.2fs", want ? "on" : "off", read))
             return .told("“\(flipped)” is \(want ? "on" : "off").")
         }
         do {
@@ -1150,7 +1157,7 @@ import Foundation
                 } else { flipped = item.on == nil ? nil : item.label }
             }
             counters[step == nil ? "by-picture" : "by-name", default: 0] += 1
-            note(String(format: "names \(number): %@ · read in %.2fs, all %.2fs · %@", notes, read, now - started, step.map { "so: \($0.say)" } ?? "so the picture"))
+            note(String(format: "names \(number): %@ · read in %.2fs, all %.2fs · %@", notes, read, now - started, step.map { "so: \($0.kind)" } ?? "so the picture"))
             return step
         } catch {
             try Task.checkCancellation()

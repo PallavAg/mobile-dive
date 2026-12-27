@@ -411,7 +411,7 @@ import DiveMind
         let choice = try await mind.value.choose(list.words(trail, again: again), start: MindList.start, step: MindList.step, kinds: MindList.kinds, among: list.among)
         let pick = list.pick(choice.odds)
         let kinds = zip(MindList.kinds, choice.kinds).filter { $0.0 == "click" || $0.1 > 0.1 }.map { "\(Int($0.1 * 100))% \($0.0 == "click" ? "a tap" : $0.0)" }.joined(separator: ", ")
-        return (pick, choice.kinds.first ?? 0, choice.kinds.dropFirst().prefix(2).reduce(0, +), String(format: "%@ of %d names, %.0f%% sure, \(kinds.replacingOccurrences(of: "%", with: "%%")), %.2fs, %d tokens in, %d runs", pick.map { "“\($0.row.name)”" } ?? "none", list.rows.count, (pick?.sure ?? 0) * 100, choice.all, choice.asked, choice.runs))
+        return (pick, choice.kinds.first ?? 0, choice.kinds.dropFirst().prefix(2).reduce(0, +), String(format: "%@ of %d names, %.0f%% sure, \(kinds.replacingOccurrences(of: "%", with: "%%")), %.2fs, %d tokens in, %d runs", pick == nil ? "none" : "one", list.rows.count, (pick?.sure ?? 0) * 100, choice.all, choice.asked, choice.runs))
         #else
         throw Unprepared()
         #endif
