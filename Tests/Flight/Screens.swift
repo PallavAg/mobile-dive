@@ -151,6 +151,17 @@ import Foundation
 
     /// What the model sees and where its tap goes agree after a fold too.
     static func calls() async throws {
+        // The same capture echoed while the list moves isn't proof it stopped.
+        let lift = Date(), renderer = SkydiveRenderer(width: 320, height: 640)
+        let frame = CGRect(x: 0, y: 0, width: 320, height: 640)
+        let context = CIContext()
+        let dark = context.createCGImage(CIImage(color: .black), from: frame)!
+        let light = context.createCGImage(CIImage(color: .white), from: frame)!
+        for (image, elapsed, moving) in [(dark, 0.01, true), (dark, 0.01, true),
+                                         (light, 0.15, true), (light, 0.29, false)] {
+            let result = await renderer.prepare(image, time: lift.addingTimeInterval(elapsed), compareWith: nil, scrollEnded: lift)
+            check(result?.moving == moving, "post-scroll motion after \(elapsed)")
+        }
         let canvas=(w:1056,h:1536)
         for pose in [outer,inner(1),inner(0)] {
             let size=pose.size(within:1536),aim=CGPoint(x:0.7,y:0.2)

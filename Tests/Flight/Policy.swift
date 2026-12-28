@@ -1,6 +1,7 @@
 import Foundation
 @main enum PolicyChecks {
     static func main()throws {
+        UserDefaults.standard.register(defaults: [TypingLayout.preference: TypingLayout.defaultID])
         for name in ["Clock","Calculator","Safari","Wallet","Passwords","Authenticator","Mobile Dive","1Password","Apple Store"] {
             precondition(FlightPolicy.supports(.open(name)))
         }
@@ -18,6 +19,35 @@ import Foundation
         }
         let us = TypingLayout.selected(TypingLayout.defaultID)
         let turkishQ = TypingLayout.selected("tr-t-k0-osx-qwerty-var")
+        for language in ["tr-TR", "fr_FR", "ja-JP", nil] {
+            let fallback = TypingLayout.preferred(nil, language: language)
+            precondition(fallback.id == TypingLayout.screen.id && !fallback.canSelectAll)
+            precondition(TypingLayout.preferred(us.id, language: language).canSelectAll)
+        }
+        let automatic = TypingLayout.preferred("", language: "en-US")
+        precondition(automatic.id == us.id && !automatic.canSelectAll)
+        precondition(TypingLayout.preferred("unknown", language: "en-US").id == TypingLayout.screen.id)
+        precondition(TypingLayout.preferred("screen", language: "en-US").id == TypingLayout.screen.id)
+        precondition(TypingLayout.preferred(turkishQ.id, language: "en-US").id == turkishQ.id)
+        for layout in [TypingLayout.screen, automatic, .selected("fr-t-k0-osx"), .selected("tr-t-k0-osx")] {
+            precondition(!FlightPolicy.supports(.selectAll, layout: layout))
+            precondition(FlightPolicy.steps(for: .selectAll, layout: layout) == nil)
+            precondition(!layout.instructions(selectAll: "hotkey").contains("hotkey"))
+        }
+        precondition(Gesture.selectAll.types && !Gesture.selectAll.navigation)
+        precondition(FlightPolicy.steps(for: .selectAll, layout: turkishQ) == [.selectAll])
+        precondition(turkishQ.instructions(selectAll: "hotkey").contains("hotkey"))
+        var editor = PilotCursor(width: 720, height: 1280)
+        for name in ["selectall", "cmd+a", "ctrl+a"] {
+            guard case .action(let action) = try editor.decode(["type": "computer.hotkey", "name": name], now: 1) else { preconditionFailure() }
+            precondition(action.phoneGesture == .selectAll)
+        }
+        for name in ["cmd+q", "cmd+v", "cmd+shift+a"] {
+            do {
+                _ = try editor.decode(["type": "computer.hotkey", "name": name], now: 1)
+                preconditionFailure()
+            } catch PilotCursor.Invalid.unsupported {}
+        }
         precondition(TypingLayout.layouts.count == 115)
         for layout in TypingLayout.layouts {
             precondition(layout.strokes(for: " ") != nil, layout.name)
@@ -52,6 +82,11 @@ import Foundation
         // A finger from the bottom edge would leave the app. Others stay as they are.
         precondition(Gesture.drag(0.5, 0.99, 0.5, 0.4, 0.2).staying == .drag(0.5, 0.955, 0.5, 0.4, 0.2))
         precondition(Gesture.drag(0.9, 0.99, 0.1, 0.99, 0.2).staying == .drag(0.9, 0.955, 0.1, 0.955, 0.2))
+        for end in [0.955, 0.98] {
+            let short = Gesture.drag(0.5, 0.99, 0.5, end, 0.2).staying
+            guard case .drag(_, let from, _, let to, _) = short else { preconditionFailure() }
+            precondition(short.valid && from == 0.955 && abs((from - to) - (0.99 - end)) < 0.0001)
+        }
         for kept: Gesture in [.drag(0.5, 0.9, 0.5, 0.1, 0.2), .drag(0.004, 0.5, 0.72, 0.5, 0.2), .drag(0.5, 0.96, 0.5, 0.99, 0.2), .tap(0.5, 0.99)] { precondition(kept.staying == kept) }
         // Each way of asking for a long press.
         let at = CGPoint(x: 0.5, y: 0.25)
@@ -78,14 +113,35 @@ import Foundation
         precondition(chat.0.y < 0.56 && chat.0.y - chat.1.y > 0.4 && up.0.y >= 0.149 && up.1.y - up.0.y > 0.6 && edge.1.y - edge.0.y > 0.29)
         let pixels = try scroll(0, 120, at: 0.5), row = try scroll(-20, 0, at: 0.2)
         precondition(abs(pixels.1.y - pixels.0.y - 120.0 / 1280) < 0.001 && row.0.y == 0.2 && row.1.y == 0.2 && row.0.x - row.1.x > 0.69)
-        // A full-screen video turns once the finger is past the middle. A slow drag ends where it was told to.
-        for (seconds, end) in [(0.05, 0.12), (0.5, 0.229)] {
+        // A scroll target locates a panel. It must never become the distance or direction.
+        var panel = PilotCursor(width: 720, height: 1280)
+        guard case .action(.drag(let left, let right, _)) = try panel.decode(
+            ["type":"computer.scroll", "x":360, "y":320, "dx":-8], now: 1) else { preconditionFailure() }
+        precondition(left.y == 0.25 && right.y == 0.25 && abs(left.x - right.x - 0.27) < 0.001)
+        guard case .action(.drag(let high, let low, _)) = try panel.decode(
+            ["type":"computer.scroll", "x":180, "y":256, "dy":-20], now: 1) else { preconditionFailure() }
+        precondition(high.x == 0.25 && low.x == 0.25 && high.y < 0.34 && low.y < high.y)
+        var folded = PilotCursor(width: 720, height: 1280, area: CGRect(x: 0, y: 0.25, width: 1, height: 0.5))
+        guard case .action(.drag(let top, let bottom, _)) = try folded.decode(
+            ["type":"computer.scroll", "y":128], now: 1) else { preconditionFailure() }
+        precondition(abs(bottom.y - top.y - 0.20) < 0.001)
+        for command: [String:Any] in [["type":"computer.scroll", "y":320, "dx":0],
+                                      ["type":"computer.scroll", "y":120, "dy":1],
+                                      ["type":"computer.scroll", "dy":true],
+                                      ["type":"computer.drag", "from":12, "to":["x":30,"y":500]]] {
+            precondition((try? folded.decode(command, now: 1)) == nil)
+        }
+        // A quick drag of a slider or selection handle keeps both exact targets.
+        for seconds in [0.05, 0.5] {
             var finger = PilotCursor(width: 720, height: 1280)
             _ = try finger.decode(["type": "computer.move", "x": 360, "y": 0.715 * 1280], now: 1)
             _ = try finger.decode(["type": "computer.drag", "button": "left"], now: 1)
             _ = try finger.decode(["type": "computer.move", "x": 360, "y": 0.229 * 1280], now: 1 + seconds)
-            guard case .action(.drag(_, let to, _)) = try finger.decode(["type": "computer.release"], now: 1 + seconds), abs(to.y - end) < 0.001 else { preconditionFailure() }
+            guard case .action(.drag(let from, let to, _)) = try finger.decode(["type": "computer.release"], now: 1 + seconds),
+                  abs(from.y - 0.715) < 0.001, abs(to.y - 0.229) < 0.001 else { preconditionFailure() }
         }
+        guard case .action(.drag(at, CGPoint(x: 0.5, y: 0.75), _)) = try panel.decode(
+            ["type":"computer.drag", "from":["x":360,"y":320], "to":["x":360,"y":960]], now: 1) else { preconditionFailure() }
         var drag = PilotCursor(width: 720, height: 1280)
         _ = try drag.decode(["type": "computer.hold", "x": 360, "y": 320], now: 1)
         guard case .action(.drag(at, CGPoint(x: 0.5, y: 0.5), _)) = try drag.decode(["type": "computer.release", "x": 360, "y": 640], now: 1.1) else { preconditionFailure() }

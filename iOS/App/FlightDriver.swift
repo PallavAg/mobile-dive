@@ -266,6 +266,7 @@ final class FlightDriver:@unchecked Sendable {
                 p = strokes.withUnsafeBufferPointer { rr_device_type_layout(d, $0.baseAddress, $0.count) }
             case .enter:p=rr_device_type(d,"\n")
             case .erase:p=rr_device_type(d,"\u{8}")
+            case .selectAll:p=rr_device_button(d,"selectall")
             case .home:p=rr_device_button(d,"home")
             case .spotlight:p=rr_device_button(d,"spotlight")
             case .switcher:p=rr_device_button(d,"appswitcher")

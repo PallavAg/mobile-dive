@@ -20,3 +20,4 @@ swiftc -swift-version 5 -parse-as-library \
 if grep -A2 'didReceive response' iOS/App/SessionNotices.swift | grep -q async; then
     echo 'Answer notification taps with a completion handler on the main thread' >&2; exit 1
 fi
+bash Tests/Flight/Feedback.sh

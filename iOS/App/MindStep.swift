@@ -71,7 +71,11 @@ struct MindStep {
         case "keyboard_enter": return ("press", ["button": "return"])
         case "navigate_home": return ("press", ["button": "home"])
         case "navigate_back": return ("press", ["button": "back"])
-        case "scroll": return ("scroll", ["direction": action["direction"] as? String ?? "down", "amount": "half"])
+        case "scroll":
+            var (_, fields) = at("scroll")
+            fields["direction"] = action["direction"] as? String ?? "down"
+            fields["amount"] = "half"
+            return ("scroll", fields)
         case "wait": return ("wait", ["seconds": 1.2])
         case "answer": return ("reply", ["text": text.isEmpty ? say : text])
         case "status":
@@ -83,7 +87,8 @@ struct MindStep {
     var ends: Bool { kind == "status" || kind == "answer" }
     /// What it types, or nil.
     var types: String? { kind == "input_text" ? text : nil }
-    static let enter = MindStep(#"<summary>Submit what is typed.</summary><tool_call>{"action_type":"keyboard_enter"}</tool_call>"#)
+    /// Matching text on screen is no evidence that Return is appropriate.
+    static let alreadyVisible = Self("wait", [:], say: "The text is already visible. Continue without typing it again.")
 
     /// The same thing again: usually a sign that it didn't work the first time.
     func repeats(_ other: Self?) -> Bool {
@@ -124,6 +129,7 @@ struct MindTrail {
     private var places = [String]()
     private(set) var last: MindStep?
     private var past = [MindStep]()
+    private var lastTyped: String?
     /// The owner allowed the one thing that needed it.
     var allowed = false
     /// Steps that only did again what had brought nothing. Looking twice doesn't
@@ -149,6 +155,7 @@ struct MindTrail {
         places = opened.map { [$0] } ?? []
         last = nil
         past = []
+        lastTyped = nil
         allowed = false
         circles = 0
         rescued = false
@@ -191,15 +198,16 @@ struct MindTrail {
         if trouble == nil, let name = step.name { places.append(name) }
         // Its own sentence often says what it is about to do. Read back later,
         // that sounds as if nothing had been typed yet.
-        let typed = step.types.map { " Typed “\($0.prefix(80))”." } ?? ""
+        if step.kind != "wait" { lastTyped = trouble == nil ? step.types : nil }
+        let typed = (trouble == nil ? step.types : nil).map { " Typed “\($0.prefix(80))”." } ?? ""
         steps.append(String((step.say.isEmpty ? step.kind : step.say).prefix(240)) + typed + (trouble.map { " (\($0))" } ?? ""))
     }
     /// The same tap more than once is what its owner wants.
     private var again: Bool { Self.keys(own) || own.range(of: "\\b(times|twice|again|every|each|all|keep|until)\\b", options: [.regularExpression, .caseInsensitive]) != nil }
     /// It typed this already.
     func typed(_ step: MindStep) -> Bool {
-        guard let text = step.types.map(OwnerWords.plain), !text.isEmpty else { return false }
-        return past.contains { $0.types.map(OwnerWords.plain) == text }
+        guard let text = step.types, !text.isEmpty else { return false }
+        return text == lastTyped
     }
     /// A page that may answer it when it runs in circles in a browser, once.
     /// The steps so far are forgotten, or they would lead it back there.
@@ -208,6 +216,7 @@ struct MindTrail {
         rescued = true
         circles = 0
         past = []
+        lastTyped = nil
         last = nil
         steps = ["Opened \(WebPlace.name(page))."]
         return page

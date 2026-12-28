@@ -148,6 +148,7 @@ import XCTest
         button(app, "flight.keyboard").tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
+        capture(app, "keyboard-default")
         search.tap()
         search.typeText("Turkish")
         button(app, "Turkish Q (PC)")

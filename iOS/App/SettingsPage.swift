@@ -147,10 +147,10 @@ struct ConnectionPage: View {
 }
 
 private struct KeyboardChoice: View {
-    @AppStorage(TypingLayout.preference) private var selected = TypingLayout.defaultID
+    @AppStorage(TypingLayout.preference) private var selected = ""
     var body: some View {
         NavigationLink { KeyboardPage(selected: $selected) } label: {
-            FlightRow(title: "Keyboard", icon: "keyboard") { RowArrow(value: LocalizedStringKey(TypingLayout.selected(selected).name)) }
+            FlightRow(title: "Keyboard", icon: "keyboard") { RowArrow(value: LocalizedStringKey(TypingLayout.preferred(selected).name)) }
         }
         .buttonStyle(RowButton()).accessibilityIdentifier("flight.keyboard")
     }
@@ -166,28 +166,33 @@ struct KeyboardPage: View {
     var body: some View {
         List {
             if query.isEmpty {
-                Section { choice(.screen) } footer: { Text("Taps the keys you see. Slower, but works in any language.") }
+                Section {
+                    choice(id: "", name: "Default (\(TypingLayout.preferred(nil).name))")
+                    choice(id: TypingLayout.screen.id, name: TypingLayout.screen.name)
+                } footer: {
+                    Text("The default uses US keys when English is your first language in iPhone settings. Otherwise it taps the on-screen keyboard. Choose on-screen if you switch layouts often.")
+                }
             }
-            Section("Match your iPhone’s keyboard") { ForEach(found) { choice($0) } }
+            Section("Match your iPhone’s hardware keyboard") { ForEach(found) { choice(id: $0.id, name: $0.name) } }
         }
         .listStyle(.insetGrouped).scrollContentBackground(.hidden).background { FlightPalette.ground.ignoresSafeArea() }
         .navigationTitle("Keyboard").navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Find a layout")
     }
-    private func choice(_ layout: TypingLayout) -> some View {
+    private func choice(id: String, name: String) -> some View {
         Button {
-            selected = layout.id
+            selected = id
             dismiss()
         } label: {
             HStack {
-                Text(verbatim: layout.name)
+                Text(verbatim: name)
                 Spacer()
-                if layout.id == selected { Image(systemName: "checkmark").font(.body.weight(.semibold)) }
+                if id == selected { Image(systemName: "checkmark").font(.body.weight(.semibold)) }
             }
             .contentShape(Rectangle())
         }
         .listRowBackground(FlightPalette.surface).listRowSeparatorTint(FlightPalette.line)
-        .accessibilityAddTraits(layout.id == selected ? .isSelected : [])
+        .accessibilityAddTraits(id == selected ? .isSelected : [])
     }
 }
 

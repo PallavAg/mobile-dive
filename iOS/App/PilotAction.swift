@@ -90,17 +90,6 @@ struct PilotCursor {
                     y: axis(body["y"], last: prior?.y, limit: height, from: area.minY, across: area.height))
     }
 
-    /// The finger rests before it lifts, so a full-screen post or video turns
-    /// only past the middle, and the first quarter or so moves nothing. A quick
-    /// swipe across much of the screen means the next one.
-    private static func swipe(_ from: CGPoint, _ to: CGPoint, _ time: TimeInterval) -> PilotAction {
-        let way = to.y - from.y
-        guard time < 0.3, (0.4..<0.72).contains(abs(way)), abs(way) > 2 * abs(to.x - from.x) else { return .drag(from, to, time) }
-        let up = way < 0, start = up ? from.y : 1 - from.y
-        let end = max(start - 0.72, 0.12), begin = min(max(start, end + 0.72), 0.85)
-        return .drag(CGPoint(x: from.x, y: up ? begin : 1 - begin), CGPoint(x: to.x, y: up ? end : 1 - end), time)
-    }
-
     mutating func decode(_ body: [String:Any], now: TimeInterval) throws -> PilotCommand {
         guard let kind = body["type"] as? String,
               number(body["count"] ?? 1) == 1, number(body["clicks"] ?? 1) == 1 else { throw Invalid.unsupported }
@@ -149,6 +138,8 @@ struct PilotCursor {
             return .action(link ? .openLink(next) : right ? .hold(next, Gesture.press) : .tap(next))
         case "computer.drag", "computer.hold":
             guard body["key"] == nil || body["key"] as? String == "left" else { throw Invalid.unsupported }
+            guard body["from"] == nil || body["from"] is [String:Any],
+                  body["to"] == nil || body["to"] is [String:Any] else { throw Invalid.bounds }
             let still = body["to"] == nil && (kind == "computer.hold" && body["from"] == nil || body["x"] == nil && body["y"] == nil)
             let from = try position(body["from"] as? [String:Any] ?? (still ? body : [:]), relativeTo: point)
             if still {
@@ -159,24 +150,36 @@ struct PilotCursor {
             let to = try position(body["to"] as? [String:Any] ?? body, relativeTo: from)
             guard from != to else { throw Invalid.bounds }
             point = to
-            return .action(Self.swipe(from, to, 0.22))
+            // A slider or selection handle must start and finish where requested.
+            // Only computer.scroll chooses a distance for the model.
+            return .action(.drag(from, to, 0.4))
         case "computer.release":
             guard let start = contact, let point else { throw Invalid.order }
             let end = try position(body, relativeTo: point)
             self.contact = nil
             self.point = end
             if start.start == end { return .action(.hold(end, min(5, max(Gesture.press, now - start.began)))) }
-            return .action(Self.swipe(start.start, end, min(0.55, max(0.18, now - start.began))))
+            return .action(.drag(start.start, end, min(0.55, max(0.18, now - start.began))))
         case "computer.scroll":
-            let dx = number(body["dx"] ?? body["delta_x"]) ?? 0
-            let dy = number(body["dy"] ?? body["delta_y"] ?? body["y"]) ?? 0
-            guard dx != 0 || dy != 0 else { throw Invalid.bounds }
+            // A lone y is the old vertical delta. With explicit deltas, x/y
+            // locate the scrollable panel, even on a horizontal scroll.
+            let rawX = body["dx"] ?? body["delta_x"], rawY = body["dy"] ?? body["delta_y"]
+            let anchored = rawX != nil || rawY != nil
+            guard let dx = number(rawX ?? 0), let dy = number(anchored ? rawY ?? 0 : body["y"]),
+                  dx != 0 || dy != 0 else { throw Invalid.bounds }
+            if anchored && (body["x"] != nil || body["y"] != nil) {
+                point = try position(body, relativeTo: point ?? CGPoint(x: 0.5, y: 0.5))
+            }
             let horizontal = abs(dx) > abs(dy)
             let delta = horizontal ? dx : dy
+            // The finger rests before it lifts, so a full-screen post or video turns
+            // only past the middle, and the first quarter or so moves nothing. A quick
+            // swipe across much of the screen means the next one.
             // A quick finger loses a little distance before the page follows it.
             // More than the instructions name is a distance in pixels.
+            let span = horizontal ? Double(width) * area.width : Double(height) * area.height
             let distance = abs(delta) <= 3 ? 0.09 : abs(delta) <= 12 ? 0.27 : abs(delta) <= 40 ? 0.70
-                : min(0.70, max(0.09, abs(delta) / Double(horizontal ? width : height)))
+                : min(0.70, max(0.09, abs(delta) / span))
             let (from, to) = Gesture.stroke(distance, ahead: delta < 0, sideways: horizontal, at: point)
             return .action(.drag(from, to, 0.16))
         default: throw Invalid.unsupported
@@ -529,6 +532,7 @@ extension PilotAction {
         case .type(let text):.text(text)
         case .key("enter"):.enter
         case .key("backspace"):.erase
+        case .key("selectall"):.selectAll
         default:nil
         }
     }

@@ -52,7 +52,7 @@ enum FlightPolicy {
             guard !text.isEmpty else { return nil }
             return textSteps(text, layout: layout, allowReturn: false)
         }
-        return input.valid ? [input] : nil
+        return supports(input, layout: layout) ? [input] : nil
     }
 
     /// Check the full command before delivery. Only type_text uses line breaks as Return.
@@ -90,6 +90,7 @@ enum FlightPolicy {
         guard input.valid else {return false}
         switch input {
         case .text(let text):return layout.strokes(for: text) != nil
+        case .selectAll:return layout.canSelectAll
         case .open(let name):return LaunchName.valid(name)
         default:return true
         }

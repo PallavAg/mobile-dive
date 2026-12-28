@@ -80,6 +80,7 @@ import zlib
         }
     }
     static func main() async throws {
+        UserDefaults.standard.register(defaults:[TypingLayout.preference:TypingLayout.defaultID])
         try await checkStartupSignals()
         var recovery=ControlRecovery()
         precondition(recovery.step(at:2,lastValid:0) == .poll && !recovery.paused)
@@ -115,6 +116,35 @@ import zlib
         }
         let click:[String:Any]=["type":"computer.click","x":360,"y":230]
         let enter:[String:Any]=["type":"computer.press","key":"enter"]
+        // Selection needs a new frame before replacing or erasing anything.
+        for edit in [["type":"computer.text","text":"new"],["type":"computer.press","key":"backspace"]] {
+            let selection=TestSession()
+            selection.present()
+            var inputs=[Gesture]()
+            selection.perform={inputs.append($0);return true}
+            let select=command("select",["type":"computer.hotkey","name":"selectall"])
+            try await selection.message(["type":"computer.commands","updates":[select,command("early",edit)]])
+            precondition(inputs==[.selectAll] && selection.settled==1 && selection.receipts["early"]?["status"] as? String=="failed")
+            selection.present()
+            try await selection.message(["type":"computer.commands","updates":[command("later",edit)]])
+            precondition(inputs.count==2 && selection.receipts["later"]?["status"] as? String=="succeeded")
+        }
+        // A slow step must not hold back the results of earlier ones. This
+        // also applies while the reader is waiting for the owner's answer.
+        let slow=TestSession()
+        slow.present()
+        slow.perform={_ in true}
+        slow.onAsk={_ in
+            for _ in 0..<100 where slow.channel!.messages.isEmpty {
+                try? await Task.sleep(for:.milliseconds(10))
+            }
+            precondition(slow.channel!.messages==[["succeeded"]], "receipt stalled behind consent")
+            return false
+        }
+        try await slow.message(["type":"computer.commands","updates":[
+            command("step",click),command("ask",["type":"computer.confirm"])]])
+        let results=await slow.drained(2)
+        precondition(results==["succeeded","failed"])
         // An earlier connection can go away while an action is in flight.
         // Its queued commands must not end the replacement call.
         let retired=TestSession()
@@ -169,6 +199,16 @@ import zlib
         let sent=try await hidden.deliver(.text("test"),id:hidden.ticket)
         await cover.value
         precondition(!sent && hidden.driver!.attempts==0)
+        // A replacement may finish while a field takes focus, even in the same app.
+        let swapped=TestSession()
+        swapped.frame=fixture
+        swapped.present()
+        let oldDriver=swapped.driver!
+        swapped.tapped=swapped.now
+        let swap=Task {swapped.driver=TestDriver()}
+        let stale=try await swapped.deliver(.text("test"),id:swapped.ticket)
+        await swap.value
+        precondition(!stale && oldDriver.attempts==0 && swapped.driver!.attempts==0)
         func send(_ updates:[[String:Any]],_ expected:[String]) async throws {
             test.channel?.messages.removeAll()
             try await test.message(["type":"computer.commands","updates":updates])
@@ -223,9 +263,11 @@ import zlib
         press.present()
         press.perform={try await press.deliver($0,id:press.ticket)}
         try await press.message(["type":"computer.commands","updates":[
-            command("down",["type":"computer.hold","x":360,"y":640]),command("up",["type":"computer.release"])]])
+            command("down",["type":"computer.hold","x":360,"y":640]),command("up",["type":"computer.release"]),
+            command("before-menu",click)]])
+        precondition(press.receipts["before-menu"]?["status"] as? String=="failed")
         precondition(press.receipts["up"]?["status"] as? String=="succeeded" && press.driver!.attempts==1)
-        precondition(press.taps==1 && press.latencies.isEmpty && press.confirmed==1)
+        precondition(press.taps==1 && press.latencies.isEmpty && press.settled==1)
         // Keep the existing failure fence for typing, interrupted drags and replays.
         let bad=command("bad",["type":"computer.move","x":9000,"y":300])
         let hold=command("hold",["type":"computer.hold","from":["x":100,"y":200]])

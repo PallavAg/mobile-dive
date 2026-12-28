@@ -76,3 +76,20 @@ struct LinkWatch {
         return dead || now - start > 5
     }
 }
+
+/// Capture can keep producing audio after WebRTC stops consuming it.
+/// Count delivered samples, including silence, never microphone volume.
+struct VoiceDeliveryWatch {
+    private var delivered: UInt = 0
+    private var advancedAt = 0.0
+
+    mutating func stalled(at now: Double, delivered samples: UInt, listening: Bool) -> Bool {
+        // Startup and loss of capture have separate checks in FlightLive.
+        guard listening, samples > 0, samples == delivered else {
+            delivered = samples
+            advancedAt = now
+            return false
+        }
+        return now - advancedAt >= 8
+    }
+}
