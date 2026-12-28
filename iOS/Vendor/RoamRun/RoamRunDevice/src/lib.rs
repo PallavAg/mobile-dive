@@ -836,6 +836,7 @@ enum Input {
     Button(u64, u64, u64),
     AppSwitcher,
     Spotlight,
+    SelectAll,
 }
 
 /// # Safety
@@ -975,9 +976,10 @@ pub unsafe extern "C" fn rr_device_button(device: *mut RRDevice, name: *const c_
     let name = (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) }.to_str().ok()).flatten();
     if name == Some("spotlight") { return unsafe { run(device, Ok(Input::Spotlight)) }; }
     if name == Some("appswitcher") { return unsafe { run(device, Ok(Input::AppSwitcher)) }; }
+    if name == Some("selectall") { return unsafe { run(device, Ok(Input::SelectAll)) }; }
     let input = BUTTONS.iter().find(|b| Some(b.0) == name)
         .map(|&(_, page, code, hold)| Input::Button(page, code, hold))
-        .ok_or(format!("no such button; one of: appswitcher, spotlight, {}", BUTTONS.map(|b| b.0).join(", ")));
+        .ok_or(format!("no such button; one of: appswitcher, spotlight, selectall, {}", BUTTONS.map(|b| b.0).join(", ")));
     unsafe { run(device, input) }
 }
 
@@ -1330,7 +1332,7 @@ fn input_time(input: &Input) -> Duration {
         Input::Paste(text) => 5_000 + text.len() as u64 * 3 / 50,
         Input::Button(_, _, hold) => *hold,
         Input::AppSwitcher => 200,
-        Input::Spotlight => 80,
+        Input::Spotlight | Input::SelectAll => 80,
     };
     // A touch may first find its surface on a new connection.
     let finding = if matches!(input, Input::Touch(_)) { DISPLAY_WAIT * 2 } else { Duration::ZERO };
@@ -1718,6 +1720,12 @@ fn app_switcher() -> [Step; 7] {
      Step::Button(page, code, ButtonState::Up)]
 }
 
+// A single fixed chord, only on layouts the owner confirmed have A here.
+fn select_all() -> [Step; 5] {
+    [Step::Key(LEFT_COMMAND, ButtonState::Down), Step::Key(0x04, ButtonState::Down),
+     Step::Wait(80), Step::Key(0x04, ButtonState::Up), Step::Key(LEFT_COMMAND, ButtonState::Up)]
+}
+
 async fn send(link: &mut Link, input: &Input) -> Result<(), String> {
     match input {
         Input::Touch(steps) => touch(link, steps).await,
@@ -1737,6 +1745,7 @@ async fn send(link: &mut Link, input: &Input) -> Result<(), String> {
             Step::Wait(80), Step::Key(0x2c, ButtonState::Up), Step::Key(LEFT_COMMAND, ButtonState::Up),
         ]).await,
         Input::AppSwitcher => press(link, &app_switcher()).await,
+        Input::SelectAll => press(link, &select_all()).await,
         Input::Button(page, code, hold) => {
             press(link, &[Step::Button(*page, *code, ButtonState::Down), Step::Wait(*hold), Step::Button(*page, *code, ButtonState::Up)]).await
         }
@@ -2422,6 +2431,16 @@ async fn hear(pairing: &RRPairing, arrivals: &mut Arrivals, show: &(impl Fn(&str
 #[cfg(test)]
 mod tests {
     use super::{accept_pairing, listening, refused_stream, Mutex, Ordering, RRPairing, NOTED};
+
+    #[test]
+    fn select_all_releases_both_keys() {
+        let steps = select_all();
+        assert!(matches!(steps, [
+            Step::Key(0xe3, ButtonState::Down), Step::Key(0x04, ButtonState::Down),
+            Step::Wait(80), Step::Key(0x04, ButtonState::Up), Step::Key(0xe3, ButtonState::Up)
+        ]));
+        assert_eq!(steps.iter().fold(0, down_after), 0);
+    }
 
     #[test]
     fn two_home_presses_leave_buttons_released() {
