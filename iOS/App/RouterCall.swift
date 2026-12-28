@@ -988,7 +988,7 @@ import Foundation
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Mobile Dive", forHTTPHeaderField: "X-Title")
         request.networkServiceType = .responsiveData
-        request.httpBody = try JSONSerialization.data(withJSONObject: setup.body(messages, hands: hands, folds: capture?.pose?.folds == true))
+        request.httpBody = try JSONSerialization.data(withJSONObject: setup.body(messages, hands: hands, folds: capture?.pose?.folds == true, pad: FlightDevice.isPad))
         let looked = seen, started = now, sent = request
         return AsyncThrowingStream { feed in
             var chosen = false

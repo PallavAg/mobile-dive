@@ -70,9 +70,10 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         super.init()
     }
     var pose: ScreenPose? { lock.withLock { shown } }
-    /// The phone was folded, opened or turned. Read the newest frame again.
+    /// The phone or iPad was folded, opened or turned. Invalidate the previous
+    /// frame before exposing the new touch mapping, then re-render the newest frame.
     func follow(_ pose: ScreenPose) {
-        lock.withLock { shown = pose }
+        lock.withLock { shown = pose; current = nil; videoAt = 0 }
         videoQueue.async { [self] in
             guard let (pixels, shape) = newest else { return }
             pending = (pixels, now, shape)
@@ -187,7 +188,7 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         guard sample.dataReadiness == .ready, let pixels = sample.imageBuffer else { return }
         let orientation = (info?[.videoOrientation] as? NSNumber)?.uint32Value
         var shape = Shape()
-        if pose?.folds == true {
+        if pose != nil || FlightDevice.isPad {
             shape = Self.shape(info, orientation: orientation)
             newest = (pixels, shape)
         } else {
@@ -264,8 +265,12 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         // system may revoke GPU access. The stream normally scales at source.
         let image = CIImage(cvPixelBuffer: pixels)
         let scaled: CIImage
-        if let pose, pose.folds {
+        if let pose, pose.folds || FlightDevice.isPad {
             scaled = screen(image, shape, pose: pose)
+        } else if FlightDevice.isPad {
+            let target = ScreenFit.renderSize(image.extent.size)
+            let sx = target.width / max(1, image.extent.width), sy = target.height / max(1, image.extent.height)
+            scaled = image.transformed(by: CGAffineTransform(scaleX: sx, y: sy))
         } else {
             let ratio = min(1, 1536 / image.extent.height)
             scaled = image.transformed(by: CGAffineTransform(scaleX: ratio, y: ratio))
@@ -471,12 +476,13 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             let config = SCStreamConfiguration()
             config.capturesAudio = false
             let points = filter.contentRect.size
-            if pose?.folds == true || points.width >= points.height {
+            let adaptive = pose?.folds == true || FlightDevice.isPad
+            if adaptive || points.width >= points.height {
                 content = "\(Int(points.width.rounded()))x\(Int(points.height.rounded())) at \(filter.pointPixelScale)x"
             }
-            if pose?.folds == true {
-                // Which screen this describes isn't certain, and the other one
-                // may light up later. Take whole frames and find it in them.
+            if adaptive {
+                // On iPhone Duo and iPad, orientation or active screen can change mid-call.
+                // Take full native frames and orient/scale them against the live pose.
             } else if points.width > 0, points.height > 0 {
                 guard points.height > points.width else { end("Turn your iPhone upright and try again."); return }
                 let scale = min(max(1, CGFloat(filter.pointPixelScale)), 1536 / points.height)
@@ -514,8 +520,8 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                     } else {
                         unavailableSince = nil
                     }
-                    // Folding switches one screen off and the other on.
-                    let gap: TimeInterval = pose?.folds == true ? 6 : 2
+                    // Folding or rotating an iPad briefly suspends the stream.
+                    let gap: TimeInterval = (pose?.folds == true || FlightDevice.isPad) ? 6 : 2
                     if (stage == .starting && now - start > 12) || now - (unavailableSince ?? now) > gap {
                         end("Screen sharing paused. Return to the app and try again.")
                         return

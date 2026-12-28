@@ -251,4 +251,25 @@ import XCTest
         button(app,"flight.stop").tap()
         button(app,"flight.start")
     }
+    func testIPadFullScreen() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+        let app = open("--test-paired", "--test-signed-in")
+        defer { app.terminate() }
+        if app.buttons["flight.skip"].exists { button(app, "flight.skip").tap() }
+        for (orientation, name, wide) in [
+            (UIDeviceOrientation.portrait, "ipad-portrait", false),
+            (.landscapeLeft, "ipad-landscape-left", true),
+            (.landscapeRight, "ipad-landscape-right", true),
+        ] {
+            device.orientation = orientation
+            let start = button(app, "flight.start")
+            let frame = app.windows.firstMatch.frame
+            XCTAssertEqual(frame.width > frame.height, wide, name)
+            XCTAssertTrue(frame.contains(start.frame), name)
+            capture(app, name)
+        }
+    }
 }

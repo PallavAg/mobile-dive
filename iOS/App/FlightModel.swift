@@ -154,6 +154,7 @@ final class TestRun:@unchecked Sendable {
         guard UIApplication.shared.applicationState == .active,
               UIApplication.shared.isProtectedDataAvailable,let v=target,
               let w=v.window, w.isKeyWindow, w.windowScene?.activationState == .foregroundActive,
+              !FlightDevice.isPad || FlightDevice.fullScreen(w),
               w.rootViewController?.presentedViewController==nil,!v.isHidden,v.alpha>0.95,
               v.isUserInteractionEnabled,v.bounds.width>80,v.bounds.height>80 else {return nil}
         let p=v.convert(CGPoint(x:v.bounds.midX,y:v.bounds.midY),to:w)
@@ -194,10 +195,13 @@ final class TestRun:@unchecked Sendable {
                 mark("route-active")
                 try await waitActive(4)
                 guard center() != nil else {throw FlightFault.panelOpen}
-                run=connector.driver;title="Connecting";info="Keep the phone upright."
+                run=connector.driver;title="Connecting";info=FlightDevice.isPad ? "Keep Mobile Dive full screen.":"Keep the phone upright."
                 try await connector.open(pairing)
                 let connection=connector.driver
-                if let pose=await connection.readPose(),pose.folds {path.fact("Screens",pose.note)}
+                var pose=await connection.readPose()
+                if FlightDevice.isPad && pose == nil {pose=await connection.readPose()}
+                if let pose,pose.folds || FlightDevice.isPad {path.fact("Screens",pose.note)}
+                if FlightDevice.isPad && pose == nil {throw FlightFault.foreground}
                 try Task.checkCancellation()
                 repairSuggested=false
                 mark("paired-service-ready")
