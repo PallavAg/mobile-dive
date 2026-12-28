@@ -20,9 +20,24 @@ struct FreshView {
     private(set) var view:UInt64=0
     private(set) var visibleSince=Double.infinity
     private(set) var minCapture=0.0
+    private(set) var generation:UInt64=0
+    private var verifiedAt=0.0
+
+    // A comparison can confirm a picture already sent, never replace the
+    // first submission after a fence. Discard comparisons still in flight.
+    mutating func invalidate() {
+        generation &+= 1
+        verifiedAt=0
+    }
+    mutating func verified(at time:Double) {verifiedAt=time}
+    func current(sentAt:Double,now:Double)->Bool {
+        sentAt>0 && now-max(sentAt,verifiedAt)<2
+    }
+
     @discardableResult mutating func update(_ revision:UInt64,after minimum:Double) -> Bool {
         guard revision>view else {return false}
         view=revision;visibleSince = .infinity
+        invalidate()
         minCapture=minimum
         return true
     }

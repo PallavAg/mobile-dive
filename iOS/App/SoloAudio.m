@@ -14,6 +14,7 @@ enum { Rate = 48000, Packet = Rate / 100, Capacity = Packet * 48 };
     RTCAudioDeviceDeliverRecordedDataBlock deliver;
     BOOL enabled, recording, stopped, signal;
     NSUInteger received, delivered, dropped;
+    double lastAudibleAt;
     OSStatus status;
 @private
     BOOL sending;
@@ -38,6 +39,7 @@ enum { Rate = 48000, Packet = Rate / 100, Capacity = Packet * 48 };
     head = count = 0;
     lastPush = 0;
     signal = NO;
+    lastAudibleAt = 0;
     memset(samples, 0, sizeof(samples));
     [lock broadcast];
     // A mute/teardown does not return while a previous packet is in flight.
@@ -117,6 +119,12 @@ enum { Rate = 48000, Packet = Rate / 100, Capacity = Packet * 48 };
                 sending = YES;
                 [lock unlock];
 
+                // 10 ms RMS, without retaining samples or changing delivery.
+                // A full-scale packet exceeds a 32-bit sum of squares.
+                int64_t energy = 0;
+                for (NSUInteger i = 0; i < Packet; i++)
+                    energy += (int64_t)frame[i] * frame[i];
+
                 AudioBufferList input = { .mNumberBuffers = 1, .mBuffers = {{1, sizeof(frame), frame}} };
                 AudioTimeStamp time = { .mSampleTime = (Float64)offset, .mHostTime = mach_absolute_time(),
                     .mFlags = kAudioTimeStampSampleTimeValid | kAudioTimeStampHostTimeValid };
@@ -127,8 +135,13 @@ enum { Rate = 48000, Packet = Rate / 100, Capacity = Packet * 48 };
                 callback = nil;
 
                 [lock lock];
-                if (result == noErr) delivered += Packet;
-                else { status = result; dropped += Packet; }
+                if (result == noErr) {
+                    delivered += Packet;
+                    // A stop or mute can run while the callback holds the packet.
+                    if (enabled && recording && !stopped && signal &&
+                        energy >= (int64_t)Packet * 256 * 256 && now > lastAudibleAt)
+                        lastAudibleAt = now;
+                } else { status = result; dropped += Packet; }
                 sending = NO;
                 [lock broadcast];
             }
@@ -184,6 +197,7 @@ READ_STATE(NSUInteger, inputFrames, received)
 READ_STATE(NSUInteger, deliveredFrames, delivered)
 READ_STATE(NSUInteger, droppedFrames, dropped)
 READ_STATE(BOOL, hasSignal, signal)
+READ_STATE(double, lastAudibleAt, lastAudibleAt)
 READ_STATE(int32_t, lastStatus, status)
 READ_STATE(BOOL, isRecording, recording)
 #undef READ_STATE

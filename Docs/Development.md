@@ -15,6 +15,14 @@ For an independent fork change the three identifiers in iOS/project.yml and the 
 
 The model for Local is neither in the repository nor in the app. The app downloads it from the [on-device-model-1](https://github.com/PallavAg/mobile-dive/releases/tag/on-device-model-1) release. Released parts never change, because installed apps check them. For a new model, put its files in one folder, run `Tools/pack-mind.py`, upload the parts to a new release, and change the version in `PhoneMind.swift` and the address in the script. `iOS/Mind/coreai-models.patch` holds our changes to Apple's model runner.
 
+## Skydive calls
+
+Both entry points prepare a local WebRTC offer while the share picker is open. The microphone track stays disabled. Candidate gathering waits for approval and the route; only `connect` sends the offer.
+
+`ScreenBudget` coalesces ordinary capture changes over 250 ms. A new picture gets three quick retries. A quiet, still screen then needs only the 15-second keepalive. Speech, input and view changes can request an earlier update. An encoder retry alone never proves that a pending capture is current.
+
+Reconnect history stays in memory for the call. Item edits invalidate the next offer, not pages already promised to the current connection.
+
 ## Adding a failure
 
 Give it a new code in `FlightFault.swift`, a title of at most 38 characters, one or two sentences and the steps that fix it. Add the same code and title to `Docs/Troubleshooting.md`. Codes are never reused. `Tests/Flight/receipts.sh` checks both.
