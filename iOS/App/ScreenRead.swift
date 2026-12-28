@@ -94,8 +94,18 @@ struct ScreenRead: Sendable {
         return fits(item.label, lines)
     }
     static func fits(_ name: String, _ lines: [String]) -> Bool {
-        let seen = lines.map(bare).filter { $0.count > 2 }, name = bare(name), all = seen.joined()
+        let words = lines.map(bare), name = bare(name)
+        let seen = words.filter { $0.count > 2 }
+        // Two Han characters can be a complete label. If nothing longer was
+        // read, a different such label is evidence against the named control.
+        func twoHan(_ text: String) -> Bool {
+            text.unicodeScalars.count == 2 && text.unicodeScalars.allSatisfy { $0.properties.isUnifiedIdeograph }
+        }
+        if seen.isEmpty && twoHan(name) {
+            return !words.contains { twoHan($0) && $0 != name }
+        }
         guard !seen.isEmpty, !name.isEmpty else { return true }
+        let all = seen.joined()
         return seen.contains { line in name.contains(line) || (-1...1).contains { off(line, String(name.prefix(line.count + $0))) <= line.count / 4 } } || all.contains(name.prefix(12))
     }
     static func bare(_ text: String) -> String { String(text.lowercased().filter { $0.isLetter || $0.isNumber }) }

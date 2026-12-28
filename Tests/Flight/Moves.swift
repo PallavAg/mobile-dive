@@ -236,6 +236,12 @@ enum RouterVault { static func read() -> String? { nil } }
         let flip = MindStep.tap(on), buy = MindStep.tap(control("Buy, iPhone Duo", 0.5, 0.25))
         precondition(flip.say == "Turn off “True Tone”." && flip.move.name == "tap" && flip.move.arguments["x"] as? Double == 800 && buy.question(for: "Open the Duo page") != nil && MindStep.told("Done.").ends && MindStep.told("Done.").move.arguments["text"] as? String == "Done.")
         // Other words where the control should be: something covers it. A symbol has none.
+        for (name, seen, fits) in [
+            ("设置", ["时钟"], false), ("设置", ["设 置"], true), ("设置", [], true),
+            ("設置", ["時鐘"], false), ("设置", ["设置", "时钟"], false),
+            ("设置", ["OK", "12"], true), ("OK", ["时钟"], true),
+            ("设置", ["设置", "其他页面"], false)
+        ] { precondition(ScreenRead.fits(name, seen) == fits, "\(name) / \(seen)") }
         for (name, seen, fits) in [("Auto-Lock, Never", ["Auto-Lock", "Never"], true), ("Share", [], true), ("Software Update", ["Allow “Maps” to use", "your location?"], false), ("Learn more, iPhone Duo", ["Leam more"], true), ("Battery", ["Not Now"], false)] { precondition(ScreenRead.fits(name, seen) == fits, name) }
         for (words, way) in [("Clear the calculator.", Direct.keys("CC")), ("Tap on AC", .keys("C")), ("Type 89.", .keys("89")), ("press equals", .keys("=")), ("Tap 5", .keys("5"))] { precondition(Direct.read(words, calculator: true) == way, words) }
         for (words, way) in [("Tap learn more.", Direct.tap("learn more")), ("Tap the Done button please", .tap("done")), ("Click on the letter K", .tap("k")), ("Open Bluetooth settings", .page("Bluetooth", "prefs:root=Bluetooth"))] { precondition(Direct.read(words, calculator: false) == way, words) }
