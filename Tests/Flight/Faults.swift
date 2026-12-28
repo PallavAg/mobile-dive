@@ -41,7 +41,7 @@ import Foundation
 
     struct Trial {var fault:FlightFault?;var opens:[UInt16];var path:FlightPath;var routes:[RecoveryTunnel];var said:[String]}
     static func connect(adverts:[FlightPort.Advert]=[],denied:Bool=false,kind:FlightPath.Kind = .wifi,sweep:FlightDriver.Sweep=FlightDriver.Sweep(),
-                        leave:((FlightPath)->Void)?=nil,allowRecovery:Bool=true,
+                        leave:((FlightPath)->Void)?=nil,allowRecovery:Bool=true,initiallyShared:Bool=false,
                         plan:@escaping (UInt16,Int)->(FlightStage,FlightCause)) async -> Trial {
         for key in ["flight.port","flight.port.boot"] {UserDefaults.standard.removeObject(forKey:key)}
         FlightDriver.plan=plan;FlightDriver.opens=[];FlightDriver.skipped=nil;FlightDriver.sweep=sweep;RecoveryTunnel.made=[]
@@ -50,6 +50,7 @@ import Foundation
         let link=FlightConnector(route:RecoveryTunnel(),driver:FlightDriver(),path:path,host:.init(
             check:{},waitActive:{_ in},say:{said.append($0)},leaveCellular:leave.map{change in {change(path)}},
             renewed:{_,_ in renewed+=1},look:{.init(adverts:adverts,denied:denied)}))
+        link.route.shared=initiallyShared
         do {
             try await link.open(Data([1]),allowRecovery:allowRecovery)
             check(FlightPort.remembered()==FlightDriver.opens.last,"a working port is remembered")
@@ -207,8 +208,9 @@ import Foundation
         check(t.fault==nil && t.opens==[49152] && t.routes.count==1,"direct")
         check(t.path.facts["Port"]=="usual" && t.routes[0].searches.isEmpty,"no search when it isn't needed")
 
-        t=await connect(allowRecovery:false){_,_ in (.done,.none)}
+        t=await connect(allowRecovery:false,initiallyShared:true){_,_ in (.done,.none)}
         check(t.fault==nil && t.opens==[49152],"background connection to the paired phone")
+        check(t.path.facts["Route"]=="your VPN","report a working shared route")
         t=await connect(allowRecovery:false){_,_ in (.greeting,.timeout)}
         check(t.fault != nil && t.routes[0].searches.isEmpty && FlightDriver.skipped==nil,"no background port sweep")
         t=await connect(allowRecovery:false){_,_ in (.tunnel,.timeout)}
@@ -238,9 +240,10 @@ import Foundation
         check(t.fault==nil,"the usual port needs no Local Network permission")
 
         // Recognized, then stalled. Two fresh routes, never another port.
-        t=await connect{_,n in n<3 ? (.tunnel,.timeout):(.done,.none)}
+        t=await connect(initiallyShared:true){_,n in n<3 ? (.tunnel,.timeout):(.done,.none)}
         check(t.fault==nil && t.opens==[49152,49152,49152] && t.routes.count==3,"a stalled tunnel gets a new route")
         check(t.routes[0].closed==1 && t.routes[1].closed==1 && t.routes[2].starts==[49152],"old routes close first")
+        check(t.routes[0].shared && !t.routes[2].shared && t.path.facts["Route"]=="Mobile Dive Local","report the route that actually opened after renewal")
         t=await connect{_,_ in (.services,.timeout)}
         check(t.fault?.code==37 && t.opens.count==3,"retries are bounded")
         for (cause,code) in [(FlightCause.rejected,33),(.identity,34)] {
