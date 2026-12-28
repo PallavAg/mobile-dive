@@ -22,12 +22,18 @@ struct Way {
 struct State {
     way: Option<Way>,
     ax: Option<Ax>,
+    runtime: Option<tokio::runtime::Handle>,
 }
 pub struct FlightContext(Mutex<State>);
 
 fn way(link: &Link, device: usize) -> Status<Way> {
     let port = link.handshake.services.get(ictl_ax::SERVICE).ok_or("ax-unavailable")?.port;
     Ok(Way { device, handle: link.handle.clone(), port, stop: Stop(link.stop.0) })
+}
+// Relinquish this client's subscription while its paired link is still alive.
+// A broken or interrupted channel must never receive another request.
+async fn release_reader(ax:Ax) {
+    if !ax.is_closed() {ax.close_within(Duration::from_millis(200)).await}
 }
 /// The app in front, and the channel that said so.
 async fn front(state:&mut State,budget:Duration)->Status<(Ax,ObjectRef)> {
@@ -48,11 +54,11 @@ async fn front(state:&mut State,budget:Duration)->Status<(Ax,ObjectRef)> {
         match ax.frontmost_app_within(budget).await {
             Ok(front)=>break (ax,front),
             Err(_) if reused && ax.is_closed()=>{}
-            Err(_)=>return Err("foreground"),
+            Err(_)=>{release_reader(ax).await;return Err("foreground")},
         }
     };
-    if way.stop.raised() {return Err("stopped")}
-    if front.pid<=0 {state.ax=Some(ax);return Err("invalid-pid")}
+    if way.stop.raised() {release_reader(ax).await;return Err("stopped")}
+    if front.pid<=0 {release_reader(ax).await;return Err("invalid-pid")}
     Ok((ax,front))
 }
 async fn read(state:&mut State,budget:Duration)->Status<String> {
@@ -110,6 +116,7 @@ unsafe fn fetch(ctx:*mut FlightContext,dev:*mut RRDevice,timeout_ms:u32,named:bo
         if state.way.is_none() {
             // Held only to copy the address. An input under way ends first.
             state.way=Some(way(&device.link.lock().unwrap_or_else(|e|e.into_inner()),key)?);
+            state.runtime=Some(device.runtime.handle().clone());
         }
         let rem=budget.checked_sub(start.elapsed()).ok_or("timeout")?;
         device.runtime.block_on(async {
@@ -124,7 +131,15 @@ pub extern "C" fn flight_context_new()->*mut FlightContext {Box::into_raw(Box::n
 /// Single owner, called only once, before disposing of the paired device.
 #[no_mangle]
 pub unsafe extern "C" fn flight_context_free(ctx:*mut FlightContext){
-    if !ctx.is_null(){drop(unsafe{Box::from_raw(ctx)});}
+    if ctx.is_null(){return}
+    let mut ctx=unsafe{Box::from_raw(ctx)};
+    let state=ctx.0.get_mut().unwrap_or_else(|e|e.into_inner());
+    if let (Some(ax),Some(runtime))=(state.ax.take(),state.runtime.take()) {
+        let _=with_room(move || {
+            runtime.block_on(release_reader(ax));
+            Ok(())
+        });
+    }
 }
 /// # Safety
 /// Both handles are live and for the same connection. One read at a time.
@@ -154,6 +169,34 @@ pub unsafe extern "C" fn flight_context_heal(dev:*mut RRDevice)->bool{
         apps.send_signal(helper.pid,9).await.ok()?;
         Some(())
     }).is_some()
+}
+
+/// Reopen the local touch channel and resolve the current screen without
+/// dispatching input. Never keep a channel with an interrupted lookup.
+/// # Safety
+/// The device and its stop flag stay live until the call returns.
+#[no_mangle]
+pub unsafe extern "C" fn flight_refresh_touch(dev:*mut RRDevice)->bool {
+    let Some(device)=(unsafe{dev.as_ref()}) else {return false};
+    with_room(|| {
+        let mut locked=device.link.lock().unwrap_or_else(|e|e.into_inner());
+        let link=&mut *locked;
+        if link.stop.raised() || !link.fingers.is_empty() {return Ok(false)}
+        link.hid=None;
+        link.touchscreen=None;
+        let surface=device.runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(3),async {
+                link.hid=Some(UniversalHidServiceClient::connect_rsd(&mut link.handle,&mut link.handshake).await.ok()?);
+                find_touchscreen(link).await
+            }).await.ok().flatten()
+        });
+        if surface.is_none() || link.stop.raised() {
+            link.hid=None;
+            return Ok(false)
+        }
+        link.touchscreen=surface;
+        Ok(true)
+    }).unwrap_or(false)
 }
 
 /// Opens the touch and key channels before the first action needs them. Sends

@@ -68,7 +68,7 @@ struct Connection: Codable {
     }
 }
 enum Gesture:Codable, Equatable {
-    case tap(Double,Double), hold(Double,Double,Double), drag(Double,Double,Double,Double,Double), text(String), enter, erase
+    case tap(Double,Double), hold(Double,Double,Double), drag(Double,Double,Double,Double,Double), text(String), enter, erase, selectAll
     case home, spotlight, switcher, open(String)
     /// A web address, in Safari.
     case page(String)
@@ -78,7 +78,7 @@ enum Gesture:Codable, Equatable {
         switch self {case .home,.spotlight,.switcher,.open,.page:return true;default:return false}
     }
     var types:Bool {
-        switch self {case .text,.enter,.erase:return true;default:return false}
+        switch self {case .text,.enter,.erase,.selectAll:return true;default:return false}
     }
     /// One stroke that scrolls what is at `place`, the middle of it. High on the
     /// screen means that something covers the rest, such as a keyboard. A finger
@@ -88,7 +88,10 @@ enum Gesture:Codable, Equatable {
         let lane=min(max((sideways ? place?.y:place?.x).map(Double.init) ?? 0.5,0.1),0.9)
         let covered = !sideways && middle<0.43
         // Mirrored for the other way. It ends clear of the clock.
-        let start=min(max((ahead ? middle:1-middle)+min(far/2,ahead && covered ? 0.13:0.35),0.12+min(far,0.3)),0.85)
+        // A page in a short panel can be less than a third of the screen.
+        // Keep the starting touch inside it, even if the stroke must shrink.
+        let short = ahead && covered
+        let start=min(max((ahead ? middle:1-middle)+min(far/2,short ? 0.13:0.35),0.12+min(far,short ? 0.09:0.3)),0.85)
         let end=max(start-far,0.12)
         func point(_ v:Double)->CGPoint {
             let v=ahead ? v:1-v
@@ -100,7 +103,9 @@ enum Gesture:Codable, Equatable {
     /// its own way Home, or to the app before. Start just above it.
     var staying:Gesture {
         let edge=0.955
-        guard case let .drag(x,y,u,v,d)=self,y>edge,x != u || v<edge else {return self}
+        guard case let .drag(x,y,u,v,d)=self,y>edge,x != u || v<y else {return self}
+        // A short upward drag wholly in the Home strip would collapse to a tap.
+        if v >= edge && v < y {return .drag(x,edge,u,edge-(y-v),d)}
         return .drag(x,edge,u,min(v,edge),d)
     }
     var valid:Bool {
@@ -112,7 +117,7 @@ enum Gesture:Codable, Equatable {
         case .text(let s):return !LaunchName.reserved(s) && (1...128).contains(s.utf8.count) && !s.unicodeScalars.contains{CharacterSet.controlCharacters.contains($0)}
         case .open(let name):return LaunchName.valid(name)
         case .page(let address):return (address.hasPrefix("https://") || PhoneSetting.addresses.contains(address)) && address.utf8.count<=600 && address.unicodeScalars.allSatisfy{$0.isASCII && $0.value>32}
-        case .home,.spotlight,.switcher,.enter,.erase:return true
+        case .home,.spotlight,.switcher,.enter,.erase,.selectAll:return true
         }
     }
 }

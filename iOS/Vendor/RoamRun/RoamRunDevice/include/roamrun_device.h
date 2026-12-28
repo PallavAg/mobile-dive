@@ -143,6 +143,8 @@ char *rr_device_type_layout(RRDevice *device, const uint16_t *words, size_t coun
 char *rr_device_paste(RRDevice *device, const char *text);
 
 /** Presses a hardware button: "home", "lock", "volume-up" or "volume-down". */
+/** Also accepts "appswitcher", "spotlight" and "selectall". Only request "selectall"
+ * after verifying that the chosen keyboard layout maps usage 0x04 to A. */
 char *rr_device_button(RRDevice *device, const char *name);
 
 /**

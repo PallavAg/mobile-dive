@@ -211,7 +211,7 @@ import Foundation
         show(.thinking, slowly ? "Making sure" : stage.detail == Self.repairing ? "" : nil, lasts: usual ?? (here == nil ? 1.2 : slowly ? 9 : 3))
     }
     func changeView(_ revision: UInt64, after time: Double) { view = revision }
-    func fence() {}
+    func fence() { shown = nil; glanced = nil; excused = false }
     func say(_ text: String) -> Bool {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard active, !words.isEmpty, words.utf8.count <= 4000 else { return false }
@@ -253,14 +253,12 @@ import Foundation
                 words = wanted
             }
             note(String(format: "heard %.2fs after the voice stopped%@", now - quietAt, early?.words == words ? ", already thinking" : ""))
-            if !quick.isEmpty, quick == Self.plain(words) {
-                quick = ""
-            } else if let early, Self.plain(early.words) == Self.plain(words) {
+            // Case and punctuation can change what should be typed.
+            if let early, early.words == words {
                 self.early = nil
                 line.moved()
                 early.gate.pass()
             } else {
-                quick = ""
                 early?.gate.shut(); early = nil
                 if !instantly(words) { line.moved(); begin(words, gate: Gate(open: true)) }
             }
@@ -268,13 +266,15 @@ import Foundation
         }
         if here != nil { heardAt = now; glance() }
         if work == nil, stage.kind != .hearing || now - hearingAt > 2 { hearingAt = now; show(.hearing) }
-        if work == nil || early != nil, Self.plain(early?.words ?? "") != Self.plain(words) {
+        if work == nil || early != nil, early?.words != words {
             // Still talking: what was started for half a sentence is dropped.
             if let early { early.gate.shut(); self.early = nil; work?.cancel(); work = nil }
             if ahead == nil, work == nil, setup.eager, let app = PhoneMove.opening(words) { open(ahead: app) }
-            guard setup.eager, heard.finished >= 0.55, quick != Self.plain(words) else { return }
+            guard setup.eager, heard.finished >= 0.55 else { return }
+            // Instant commands bypass the model's gate. Wait for the final
+            // transcript before typing, submitting, scrolling or going Home.
+            if setup.instant, !line.waiting, PhoneMove.instant(words) != nil { return }
             quietAt = microphone.lastLoud
-            if instantly(words) { quick = Self.plain(words); return }
             let gate = Gate(open: false)
             early = (words, gate)
             begin(words, gate: gate, keep: true)
@@ -370,10 +370,9 @@ import Foundation
     private static func words(_ text: String) -> [String] {
         text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
-    private static func plain(_ text: String) -> String { String(text.lowercased().filter { $0.isLetter || $0.isNumber }) }
 
     private func begin(_ words: String, gate: Gate, keep: Bool = false) {
-        if !keep { early = nil }
+        if !keep { early?.gate.shut(); early = nil }
         doing = (words, now)
         announce(words)
         work?.cancel()
@@ -430,24 +429,30 @@ import Foundation
         work = Task { [weak self] in
             await before?.value
             guard let self, !Task.isCancelled else { return }
+            let sent = now
             var ok = await deliver(gestures)
-            // Without a text field in front, keys do nothing. Then it takes a closer look.
+            guard !Task.isCancelled else { return }
+            // Text may already have appeared during a long delivery.
             if ok, gestures.contains(where: \.types), !gestures.contains(.enter) {
-                let sent = now
-                await change(within: 0.8)
+                if changedAt < sent { await change(within: 0.8) }
                 ok = changedAt >= sent
             }
+            guard !Task.isCancelled else { return }
             note(String(format: "instant %@ %.2fs after the voice, took %.2fs", ok ? "done" : "failed", started - quietAt, now - started))
             if ok {
                 history.append(["role": "user", "content": "The owner says: " + words + "\n(Mobile Dive already did that by itself.)"])
                 history.append(["role": "assistant", "content": "OK."])
                 onStep?(.success)
-            } else if !Task.isCancelled { await serve(words, gate: Gate(open: true)) }
+            } else if gestures.contains(where: \.types) {
+                // A failed receipt can mean partial delivery. Re-running the
+                // original request risks duplicating text or submitting twice.
+                onStep?(.failed)
+                tell("I couldn’t verify the input. Check the field before trying again.")
+            } else { await serve(words, gate: Gate(open: true)) }
             if !Task.isCancelled { workedAt = now; work = nil; settled() }
         }
         return true
     }
-    private var quick = ""
 
     // MARK: Working
 
@@ -502,6 +507,7 @@ import Foundation
             var first = place ?? (opened.isEmpty ? nil : ahead?.app)
             // Not opened while they were talking. Finding it on a picture takes seconds.
             if first == nil, parts.isEmpty, let app = PhoneMove.opening(words) {
+                guard await gate.wait() else { return }
                 let sent = now
                 if await deliver([WebPlace.address(app).map(Gesture.page) ?? .open(app)]) { first = app; await settle(since: sent, least: 0.3, most: 2.2) }
             }
@@ -553,7 +559,7 @@ import Foundation
             think()
             let asked = now
             var steps = [Step](), outcomes = [Outcome](), text = "", first = 0.0
-            var moved = 0.0, jumped = false, patience = 0.0, over = false
+            var moved = 0.0, needsPicture = false, patience = 0.0, over = false
             func act(_ index: Int) async -> Bool {
                 guard !steps[index].done else { return true }
                 steps[index].done = true
@@ -562,11 +568,11 @@ import Foundation
                 guard await gate.wait(), active, !Task.isCancelled else { return false }
                 keep()
                 let step = steps[index]
-                if outcomes.contains(where: { !$0.ok }) || jumped {
+                if outcomes.contains(where: { !$0.ok }) || needsPicture || shown?.view != view {
                     outcomes.append(Outcome(step: step, ok: false, note: "Not done yet. Look at the new screen first."))
                     return true
                 }
-                let result = await carryOut(step, words: words, first: index == 0, moved: &moved, jumped: &jumped, patience: &patience, over: &over)
+                let result = await carryOut(step, words: words, first: index == 0, moved: &moved, needsPicture: &needsPicture, patience: &patience, over: &over)
                 guard !Task.isCancelled else { return false }
                 outcomes.append(result)
                 return true
@@ -575,7 +581,9 @@ import Foundation
                 for try await piece in try (here != nil ? askHere(watch: restarts == 0) : ask(history + (kept ? [] : [request]) + [picture], watch: restarts == 0)) {
                     if let words = piece.text { text += words }
                     for call in piece.calls {
-                        while steps.count <= call.index { steps.append(Step()) }
+                        // Reject a missing or invalid slot before indexing or allocating.
+                        guard (0...steps.count).contains(call.index), call.index < 128 else { throw Refusal(status: 502) }
+                        if call.index == steps.count { steps.append(Step()) }
                         // A new step means the one before is complete.
                         for index in 0..<call.index { guard await act(index) else { return } }
                         if let id = call.id, !id.isEmpty { steps[call.index].id = id }
@@ -634,9 +642,16 @@ import Foundation
             if turn == 0 { requests += 1; firsts.append((first == 0 ? now : first) - quietAt) } else if before > 0 { paces.append((first == 0 ? now : first) - before) }
             before = first == 0 ? now : first
             if steps.isEmpty {
-                // Plain words are an answer too.
-                history.append(["role": "assistant", "content": said.isEmpty ? "Done." : said])
-                if !said.isEmpty, !talked { tell(said) }
+                // An empty stream has no evidence of completion.
+                guard !said.isEmpty else {
+                    if turn == 0 { continue }
+                    tell("I couldn’t get a response. Please ask again.")
+                    onStep?(.failed)
+                    finished = true
+                    return
+                }
+                history.append(["role": "assistant", "content": said])
+                if !talked { tell(said) }
                 finished = true
                 return
             }
@@ -678,7 +693,7 @@ import Foundation
                 // starts it over. So ask early rather than wait for certainty.
                 // A link on a web page takes half a second or more to show anything. The
                 // model on this phone needs five to find out that nothing happened.
-                await settle(since: moved, least: jumped ? 0.3 : 0.12, most: jumped ? 2.2 : here == nil ? 1.2 : 1.9, slow: here == nil ? 0.25 : 1.3)
+                await settle(since: moved, least: needsPicture ? 0.3 : 0.12, most: needsPicture ? 2.2 : here == nil ? 1.2 : 1.9, slow: here == nil ? 0.25 : 1.3)
             }
             if here != nil, moved > 0, trail.single || trail.arrived, changedAt >= moved, outcomes.first?.ok == true, trail.last?.ends == false {
                 finished = true
@@ -828,7 +843,7 @@ import Foundation
     /// Said once in a call.
     private var repairTold = false
 
-    private func carryOut(_ step: Step, words: String, first: Bool, moved: inout Double, jumped: inout Bool, patience: inout Double, over: inout Bool) async -> Outcome {
+    private func carryOut(_ step: Step, words: String, first: Bool, moved: inout Double, needsPicture: inout Bool, patience: inout Double, over: inout Bool) async -> Outcome {
         let known = ["tap", "press_and_hold", "scroll", "type_text", "open_app", "press", "drag", "wait", "reply", "confirm", "hang_up", "ignore"].contains(step.name)
         counters[known ? step.name : "other", default: 0] += 1
         func outcome(_ ok: Bool, _ note: String = "") -> Outcome { Outcome(step: step, ok: ok, note: note) }
@@ -841,6 +856,7 @@ import Foundation
             over = true
             return outcome(true, "The owner got it.")
         case .confirm(let question):
+            needsPicture = true
             return outcome(true, await consent(question) ? "The owner allows it." : "The owner says no. Don't do it.")
         case .hangUp(let quoted):
             if PhoneMove.farewell(quoted, heard: words), line.mayHangUp() { over = true; onHangup?(); return outcome(true) }
@@ -856,6 +872,7 @@ import Foundation
         case .hold(let x, let y, let seconds):
             if let why = outdated(x, y, first: first) { counters["moved", default: 0] += 1; return outcome(false, why) }
             moved = now
+            needsPicture = true
             return await deliver([.hold(x, y, seconds)]) ? outcome(true) : outcome(false, "It didn't arrive.")
         case .taps(let points):
             for (index, point) in points.enumerated() {
@@ -869,19 +886,29 @@ import Foundation
             return outcome(true)
         case .gestures(let gestures):
             var at = now
-            if gestures.contains(where: \.navigation) { jumped = true }
+            if case let .drag(x, y, _, _, _)? = gestures.first, let why = outdated(x, y, first: first) {
+                return outcome(false, why)
+            }
+            // The model must inspect the result of a scroll, selection,
+            // edit or app switch before using another tool.
+            needsPicture = true
             let ok = await deliver(gestures) { at = $0 }
             moved = at
+            if !ok, gestures.contains(where: \.types) {
+                return outcome(false, "Input may have arrived in part. Check the field before correcting it. Never repeat an uncertain submission.")
+            }
             return ok ? outcome(true) : outcome(false, step.name == "open_app" ? (here == nil ? "No app opened under that name. Try search." : "This iPhone has no app with that name.") : "It didn't arrive.")
         }
     }
 
     private func deliver(_ gestures: [Gesture], each: (Double) -> Void = { _ in }) async -> Bool {
+        let expected = view
         for gesture in gestures {
-            // Nothing was sent yet, so waiting for a repair is safe.
+            // A repair invalidates the picture that prompted this gesture.
             if !gesture.navigation {
                 let limit = now + 6
                 while alive, clear?() == false, now < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(60)) }
+                guard expected == view, clear?() != false else { return false }
             }
             each(now)
             guard gesture.valid, alive, !Task.isCancelled, let perform else { return false }
@@ -917,8 +944,8 @@ import Foundation
     // MARK: Screen
 
     private func follow() async {
-        guard let capture, capture.lastFrameAt != seenAt, let image = capture.latestFrame else { return }
-        let at = capture.lastFrameAt, before = seen
+        guard let (image, at) = capture?.snapshot, at != seenAt else { return }
+        let before = seen
         seenAt = at
         let next = await Task.detached(priority: .userInitiated) { ScreenPatch.outline(image) }.value
         guard !next.isEmpty else { return }
@@ -1075,8 +1102,7 @@ import Foundation
                     }
                     await hush()
                     if let again = step, trail.typed(again), let words = again.types, await look()?.shows(words) == true {
-                        note("that is typed already, so Return")
-                        step = .enter
+                        step = .alreadyVisible
                     }
                     guard let step else { throw MindMuddle() }
                     choice = step
@@ -1231,8 +1257,16 @@ final class Meter: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         waiting.removeAll()
     }
     func wait() async -> Bool {
+        guard !Task.isCancelled else { return false }
         if let state { return state }
-        return await withCheckedContinuation { waiting.append($0) }
+        // A replacement request waits for its predecessor. Cancellation must
+        // release a speculative turn even if no final transcript ever comes.
+        let allowed = await withTaskCancellationHandler {
+            await withCheckedContinuation { waiting.append($0) }
+        } onCancel: {
+            Task { @MainActor in self.shut() }
+        }
+        return allowed && !Task.isCancelled
     }
 }
 

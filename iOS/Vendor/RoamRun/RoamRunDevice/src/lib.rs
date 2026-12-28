@@ -836,6 +836,7 @@ enum Input {
     Button(u64, u64, u64),
     AppSwitcher,
     Spotlight,
+    SelectAll,
 }
 
 /// # Safety
@@ -975,9 +976,10 @@ pub unsafe extern "C" fn rr_device_button(device: *mut RRDevice, name: *const c_
     let name = (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) }.to_str().ok()).flatten();
     if name == Some("spotlight") { return unsafe { run(device, Ok(Input::Spotlight)) }; }
     if name == Some("appswitcher") { return unsafe { run(device, Ok(Input::AppSwitcher)) }; }
+    if name == Some("selectall") { return unsafe { run(device, Ok(Input::SelectAll)) }; }
     let input = BUTTONS.iter().find(|b| Some(b.0) == name)
         .map(|&(_, page, code, hold)| Input::Button(page, code, hold))
-        .ok_or(format!("no such button; one of: appswitcher, spotlight, {}", BUTTONS.map(|b| b.0).join(", ")));
+        .ok_or(format!("no such button; one of: appswitcher, spotlight, selectall, {}", BUTTONS.map(|b| b.0).join(", ")));
     unsafe { run(device, input) }
 }
 
@@ -1297,21 +1299,25 @@ async fn connect_usb(udid: Option<String>) -> Result<Link, String> {
 const LONGEST_TYPED: usize = 2000;
 
 /// Between two strokes of a text. The device keeps keys that come faster than it takes them, so
-/// too short a pause returns before the text is shown. Mobile Dive types at most 128 characters
-/// at once: on iOS 27.3 they were exact and on screen as this returned (Docs/Investigations.md).
-const STROKE_PAUSE: u64 = 8;
+/// too short a pause returns before the text is shown. Earlier iOS 27.3 tests
+/// covered up to 128 characters at once (Docs/Investigations.md).
+// Allow a distinct down and up even under load. Keep the release gap
+// across calls so repeated letters also work at a chunk boundary.
+const STROKE_HOLD: u64 = 6;
+const STROKE_PAUSE: u64 = 18;
 
 /// A text as the keys it is typed with: each stroke whole, and the device's time after it.
 fn type_steps(strokes: &[Stroke]) -> Vec<Step> {
-    let mut steps = Vec::with_capacity(strokes.len() * 5);
+    let mut steps = Vec::with_capacity(strokes.len() * 6);
     for &Stroke { usage, shift, option } in strokes {
         if option { steps.push(Step::Key(LEFT_OPTION, ButtonState::Down)); }
         if shift { steps.push(Step::Key(LEFT_SHIFT, ButtonState::Down)); }
         steps.push(Step::Key(usage, ButtonState::Down));
+        steps.push(Step::Wait(STROKE_HOLD));
         steps.push(Step::Key(usage, ButtonState::Up));
         if shift { steps.push(Step::Key(LEFT_SHIFT, ButtonState::Up)); }
         if option { steps.push(Step::Key(LEFT_OPTION, ButtonState::Up)); }
-        steps.push(Step::Wait(if shift || option { STROKE_PAUSE * 3 / 2 } else { STROKE_PAUSE }));
+        steps.push(Step::Wait(if shift || option { STROKE_PAUSE + 6 } else { STROKE_PAUSE }));
     }
     steps
 }
@@ -1326,7 +1332,7 @@ fn input_time(input: &Input) -> Duration {
         Input::Paste(text) => 5_000 + text.len() as u64 * 3 / 50,
         Input::Button(_, _, hold) => *hold,
         Input::AppSwitcher => 200,
-        Input::Spotlight => 80,
+        Input::Spotlight | Input::SelectAll => 80,
     };
     // A touch may first find its surface on a new connection.
     let finding = if matches!(input, Input::Touch(_)) { DISPLAY_WAIT * 2 } else { Duration::ZERO };
@@ -1714,6 +1720,12 @@ fn app_switcher() -> [Step; 7] {
      Step::Button(page, code, ButtonState::Up)]
 }
 
+// A single fixed chord, only on layouts the owner confirmed have A here.
+fn select_all() -> [Step; 5] {
+    [Step::Key(LEFT_COMMAND, ButtonState::Down), Step::Key(0x04, ButtonState::Down),
+     Step::Wait(80), Step::Key(0x04, ButtonState::Up), Step::Key(LEFT_COMMAND, ButtonState::Up)]
+}
+
 async fn send(link: &mut Link, input: &Input) -> Result<(), String> {
     match input {
         Input::Touch(steps) => touch(link, steps).await,
@@ -1733,6 +1745,7 @@ async fn send(link: &mut Link, input: &Input) -> Result<(), String> {
             Step::Wait(80), Step::Key(0x2c, ButtonState::Up), Step::Key(LEFT_COMMAND, ButtonState::Up),
         ]).await,
         Input::AppSwitcher => press(link, &app_switcher()).await,
+        Input::SelectAll => press(link, &select_all()).await,
         Input::Button(page, code, hold) => {
             press(link, &[Step::Button(*page, *code, ButtonState::Down), Step::Wait(*hold), Step::Button(*page, *code, ButtonState::Up)]).await
         }
@@ -2420,6 +2433,16 @@ mod tests {
     use super::{accept_pairing, listening, refused_stream, Mutex, Ordering, RRPairing, NOTED};
 
     #[test]
+    fn select_all_releases_both_keys() {
+        let steps = select_all();
+        assert!(matches!(steps, [
+            Step::Key(0xe3, ButtonState::Down), Step::Key(0x04, ButtonState::Down),
+            Step::Wait(80), Step::Key(0x04, ButtonState::Up), Step::Key(0xe3, ButtonState::Up)
+        ]));
+        assert_eq!(steps.iter().fold(0, down_after), 0);
+    }
+
+    #[test]
     fn two_home_presses_leave_buttons_released() {
         use super::{Step, ButtonState, app_switcher, down_after};
         let steps = app_switcher();
@@ -2820,10 +2843,10 @@ mod tests {
         let steps = type_steps(&layout_strokes(&[0x104, 0x05]).unwrap());   // "Ab"
         let mut down = 0;
         let free: Vec<bool> = steps.iter().map(|s| { let was = down == 0; down = down_after(down, s); was }).collect();
-        assert_eq!(free, [true, false, false, false, true, true, false, true]);
+        assert_eq!(free, [true, false, false, false, false, true, true, false, false, true]);
         assert_eq!(down, 0);
         let waits: Vec<u64> = steps.iter().filter_map(|s| if let Step::Wait(ms) = s { Some(*ms) } else { None }).collect();
-        assert_eq!(waits, [12, 8]);
+        assert_eq!(waits, [6, 24, 6, 18]);
         let shifted = layout_strokes(&vec![0x104; LONGEST_TYPED]).unwrap();
         let longest: u64 = type_steps(&shifted).iter().filter_map(|s| if let Step::Wait(ms) = s { Some(*ms) } else { None }).sum();
         assert!(Duration::from_millis(longest) < input_time(&Input::Type(shifted)));
@@ -3126,10 +3149,28 @@ mod tests {
         let keys = layout_strokes(&[0x314, 0x34]).unwrap();
         assert!(matches!(type_steps(&keys).as_slice(), [
             Step::Key(LEFT_OPTION, ButtonState::Down), Step::Key(LEFT_SHIFT, ButtonState::Down),
-            Step::Key(0x14, ButtonState::Down), Step::Key(0x14, ButtonState::Up),
+            Step::Key(0x14, ButtonState::Down), Step::Wait(6), Step::Key(0x14, ButtonState::Up),
             Step::Key(LEFT_SHIFT, ButtonState::Up), Step::Key(LEFT_OPTION, ButtonState::Up), Step::Wait(_),
-            Step::Key(0x34, ButtonState::Down), Step::Key(0x34, ButtonState::Up), Step::Wait(_)
+            Step::Key(0x34, ButtonState::Down), Step::Wait(6), Step::Key(0x34, ButtonState::Up), Step::Wait(_)
         ]));
+    }
+
+    #[test]
+    fn repeated_layout_keys_have_separate_down_and_up_events() {
+        // Turkish Q (PC) "ııii", followed by the two strokes of US "é".
+        for words in [&[0x0c,0x0c,0x34,0x34][..], &[0x208,0x08][..]] {
+            let strokes = layout_strokes(words).unwrap();
+            let mut steps = type_steps(&strokes).into_iter();
+            for stroke in strokes {
+                if stroke.option { assert!(matches!(steps.next(), Some(Step::Key(LEFT_OPTION, ButtonState::Down)))); }
+                assert!(matches!(steps.next(), Some(Step::Key(key, ButtonState::Down)) if key == stroke.usage));
+                assert!(matches!(steps.next(), Some(Step::Wait(6..))));
+                assert!(matches!(steps.next(), Some(Step::Key(key, ButtonState::Up)) if key == stroke.usage));
+                if stroke.option { assert!(matches!(steps.next(), Some(Step::Key(LEFT_OPTION, ButtonState::Up)))); }
+                assert!(matches!(steps.next(), Some(Step::Wait(18..))));
+            }
+            assert!(steps.next().is_none());
+        }
     }
 
     /// Only a write to a connection that is no longer there is one nothing was sent on.

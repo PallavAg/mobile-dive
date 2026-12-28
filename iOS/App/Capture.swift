@@ -80,6 +80,10 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         }
     }
 
+    /// Read the timestamp and its pixels under the same lock.
+    var snapshot: (image: CGImage, at: Double)? {
+        lock.withLock { current.map { ($0, videoAt) } }
+    }
     var latestFrame: CGImage? { lock.withLock { current } }
     var lastFrameAt: Double { lock.withLock { videoAt } }
     var lastAudioAt: Double { lock.withLock { audioAt } }
@@ -297,6 +301,7 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     var onPicker: (() -> Void)?
     var onReady: (() -> Void)?
     var onEnd: ((String?) -> Void)?
+    var snapshot: (image: CGImage, at: Double)? { media?.snapshot }
     var latestFrame: CGImage? { media?.latestFrame }
     var lastFrameAt: TimeInterval { media?.lastFrameAt ?? 0 }
     var lastAudioAt: TimeInterval { media?.lastAudioAt ?? 0 }
@@ -630,6 +635,7 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     func startApprovedCapture() async {}
     var onReady: (() -> Void)?
     var onEnd: ((String?) -> Void)?
+    let snapshot: (image: CGImage, at: Double)? = nil
     let latestFrame: CGImage? = nil
     let lastFrameAt: TimeInterval = 0
     let lastAudioAt: TimeInterval = 0

@@ -87,7 +87,6 @@ import AVFAudio
     private var tapped=0.0
     private var recovery=ControlRecovery()
     private var recoveryCount=0
-    private var healedAt=0.0
     private var retiredReads=[String:Int]()
     private var frames=0, rejected=0, taps=0, switches=0
     private var latencies=[Int]()
@@ -722,7 +721,10 @@ import AVFAudio
         service.onError={ [weak self,weak service] reason in
             if let self,let service {self.dropped(id,service,reason,code:"service-end")}
         }
-        service.onHangup={ [weak self] in if self?.ticket==id {self?.finish(nil,code:"hangup")} }
+        service.onHangup={ [weak self,weak service] in
+            guard let self,let service,self.ticket==id,self.session===service else {return}
+            self.finish(nil,code:"hangup")
+        }
         service.onAsk={ [weak self] request in
             guard let self,self.ticket==id,self.phase == .live else {return false}
             self.ask=request
@@ -738,8 +740,8 @@ import AVFAudio
         service.onTrouble={ [weak self] note in
             if self?.ticket==id {self?.link?.mark("skydive-said",note:note)}
         }
-        service.perform={ [weak self] action in
-            guard let self else {throw CancellationError()}
+        service.perform={ [weak self,weak service] action in
+            guard let self,let service,self.session===service else {throw CancellationError()}
             return try await self.deliver(action,id:id)
         }
     }
@@ -844,6 +846,18 @@ import AVFAudio
               let capture,capture.latestFrame != nil,now-capture.lastAudioAt<2 else {return false}
         return true
     }
+    private func requestTouchRefresh() {
+        guard !recovery.paused else {return}
+        recovery.requestTouch()
+        pauseControls()
+    }
+    private func pauseControls() {
+        session?.fence()
+        recoveryCount+=1
+        notices.recovered()
+        notices.stalled()
+        audit("recovering")
+    }
     private func adopt(_ front:FlightScene,since start:Double,force:Bool=false) {
         guard let top=front.pid,top>0 else {return}
         lastContext=now
@@ -870,35 +884,53 @@ import AVFAudio
                 let wasPaused=self.recovery.paused
                 let action=self.recovery.step(at:self.now,lastValid:previous)
                 if !wasPaused && self.recovery.paused {
-                    self.session?.fence()
-                    self.recoveryCount+=1
-                    self.notices.recovered()
-                    self.notices.stalled()
-                    self.audit("recovering")
+                    self.pauseControls()
                 }
                 let front:FlightScene?
                 switch action {
                 case .poll:front=await driver.current(budget:2000)
                 case .reopenContext:front=await driver.reopenContext()
                 case .replaceDriver:
-                    if let next=await self.replaceDriver(id,old:driver) {front=next;break}
-                    // The connection isn't it, so iOS's helper hangs.
-                    if self.now-self.healedAt>60 {
-                        self.healedAt=self.now
-                        self.link?.mark(await driver.heal() ? "helper-restarted":"helper-stays")
-                    }
+                    // The system sheet may have closed since the last poll.
+                    // Try a fresh reader before opening a second connection.
+                    if self.recovery.touchFailures>0 {
+                        // The reader can be healthy while the paired touch
+                        // service is stale. Release it before changing links.
+                        await driver.releaseReader()
+                    } else if let fresh=await driver.reopenContext(),fresh.valid {front=fresh;break}
+                    guard self.canReconnect(id,driver) else {continue}
+                    if let fresh=await self.replaceDriver(id,old:driver) {front=fresh;break}
+                    // The new connection has released its reader. The original
+                    // paired route may now be able to see the active app again.
+                    guard self.canReconnect(id,driver) else {continue}
                     front=await driver.reopenContext()
                 }
-                guard self.ticket==id else {continue}
-                await self.followFold(id,driver:driver)
-                guard self.ticket==id else {continue}
-                if let front,front.valid {
+                guard self.ticket==id,let active=self.driver,!Task.isCancelled else {return}
+                await self.followFold(id,driver:active)
+                guard self.ticket==id,self.phase == .live,self.driver===active,
+                      self.app.isProtectedDataAvailable,!Task.isCancelled else {return}
+                if var front,front.valid {
                     let resumed=self.recovery.paused
                     if resumed {
+                        guard !self.pending,self.canReconnect(id,active),
+                              self.recovery.canCheckTouch(at:self.now) else {continue}
+                        let ready=await active.refreshTouch()
+                        guard self.canReconnect(id,active) else {continue}
+                        guard ready else {
+                            self.recovery.touchFailed(at:self.now)
+                            continue
+                        }
+                        // The app may have changed while opening touch. Only
+                        // a fresh foreground answer can re-enable input.
+                        guard let verified=await active.current(budget:2000),verified.valid,
+                              self.canReconnect(id,active) else {continue}
+                        front=verified
                         self.notices.recovered()
                     }
                     self.recovery.restored()
-                    self.adopt(front,since:previous,force:resumed)
+                    // No picture from the outage authorizes a pending tap,
+                    // even if the same process is in front again.
+                    self.adopt(front,since:resumed ? self.now:previous,force:resumed)
                 }
             }
         }
@@ -918,6 +950,11 @@ import AVFAudio
         session?.changeView(revision,after:since)
     }
 
+    private func canReconnect(_ id:UUID,_ old:FlightDriver)->Bool {
+        ticket==id && phase == .live && driver===old && !Task.isCancelled &&
+        app.isProtectedDataAvailable && tunnel?.connected==true
+    }
+
     /// Reuse only the already approved, still-connected local route. Never
     /// request pairing, start a new VPN or replay an action in the background.
     private func replaceDriver(_ id:UUID,old:FlightDriver) async ->FlightScene? {
@@ -925,9 +962,8 @@ import AVFAudio
         let replacement=FlightDriver(names:old.names)
         let opened=await replacement.open(data,port:FlightPort.remembered() ?? FlightPort.usual)
         if opened.opening == .ready,old.pose?.folds == true {await replacement.readPose()}
-        guard opened.opening == .ready,
-              ticket==id,!Task.isCancelled,let front=await replacement.current(budget:2000),
-              front.valid,ticket==id,phase == .live,driver===old,!Task.isCancelled else {
+        guard opened.opening == .ready,canReconnect(id,old),
+              let front=await replacement.current(budget:2000),front.valid,canReconnect(id,old) else {
             await replacement.close()
             return nil
         }
@@ -994,21 +1030,44 @@ import AVFAudio
             try check(id)
             guard requested != nil else {return refuse("no app has that name")}
         } else if case let .page(address)=command {requested=address.hasPrefix("https://") ? "com.apple.mobilesafari":"com.apple.Preferences"} else {requested=nil}
-        if command.types,now<tapped+0.2 {
+        let delay:TimeInterval
+        if command.types {
             // A web page takes a moment to focus the field that was tapped.
             // Sent at once, the first letter was lost.
-            try await Task.sleep(for:.seconds(tapped+0.2-now))
+            delay=0.35
+        } else if case .tap=command,brain == .skydive {
+            // Screen keys arrive as ordinary clicks. Leave time after lift
+            // even when a batch presses the same key twice.
+            delay=0.045
+        } else {
+            delay=0
+        }
+        let remaining=tapped+delay-now
+        if remaining>0 {
+            try await Task.sleep(for:.seconds(remaining))
+            guard let latest=capture.latestFrame,ScreenFrame.hasContrast(latest) else {return refuse("the screen is blank or hidden")}
         }
         try check(id)
         // The monitor follows the foreground app beside this. A switch it saw
         // began a new revision, and this command belongs to the old one. Asking
         // again here cost up to 0.95 s in front of a tap on a heavy web page.
         let deadline=origin+(command.navigation ? 4.5:1.55)
-        guard now<deadline,open(),revision==view,service.alive else {return refuse("late \(now>=deadline), ready \(open()), other app in front \(revision != view)")}
+        guard now<deadline,open(),revision==view,session===service,self.driver===driver,service.alive else {return refuse("late \(now>=deadline), ready \(open()), other app in front \(revision != view)")}
         if command.navigation {arriving=deadline}
         let sent=await driver.issue(command,app:requested,before:deadline)
         try check(id)
-        guard sent == .sent else {arriving=0;return refuse("iOS controls answered \(sent)")}
+        guard sent == .sent else {
+            arriving=0
+            if sent == .uncertain,self.driver===driver {
+                // All fingers share a channel. Recover it without repeating
+                // a gesture that may already have reached the phone.
+                switch command {
+                case .tap,.hold,.drag:requestTouchRefresh()
+                default:break
+                }
+            }
+            return refuse("iOS controls answered \(sent)")
+        }
         events+=1
         switch command {
         case .tap:tapped=now;taps+=1;latencies.append(Int(1000*(now-origin)))

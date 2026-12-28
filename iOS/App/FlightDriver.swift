@@ -52,6 +52,13 @@ final class FlightDriver:@unchecked Sendable {
         }
         _=await (hands,apps)
     }
+    /// Runs behind any gesture in progress. Never sends a test tap.
+    func refreshTouch() async -> Bool {
+        await serial { [self] in
+            guard !stopped,let device=link.device else {return false}
+            return flight_refresh_touch(device) && !stopped
+        }
+    }
     struct Sweep:Sendable {
         var port:UInt16?=nil
         var tried=0, milliseconds=0
@@ -158,11 +165,19 @@ final class FlightDriver:@unchecked Sendable {
         return result
     }
     /// Drop a stalled read channel, retaining the paired connection and HID.
+    func releaseReader() async {
+        await run(on:looks) { [self] in
+            if !stopped,context != nil {resetReader()}
+        }
+    }
     func reopenContext() async -> FlightScene? {
         await run(on:looks) { [self] in
             guard !stopped,context != nil else {return nil}
             resetReader()
-            return read(1800)
+            let front=read(1800)
+            // An invalid PID can still leave the exclusive reader open.
+            if front?.valid != true {resetReader()}
+            return front
         }
     }
     /// iOS's helper hangs. A new one answers within a second.
@@ -251,6 +266,7 @@ final class FlightDriver:@unchecked Sendable {
                 p = strokes.withUnsafeBufferPointer { rr_device_type_layout(d, $0.baseAddress, $0.count) }
             case .enter:p=rr_device_type(d,"\n")
             case .erase:p=rr_device_type(d,"\u{8}")
+            case .selectAll:p=rr_device_button(d,"selectall")
             case .home:p=rr_device_button(d,"home")
             case .spotlight:p=rr_device_button(d,"spotlight")
             case .switcher:p=rr_device_button(d,"appswitcher")

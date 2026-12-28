@@ -40,3 +40,15 @@ struct FreshView {
         view>0 && arrival.isFinite && visibleSince.isFinite && arrival>=visibleSince
     }
 }
+
+/// A list may coast after lift, stop drawing altogether, or contain video.
+/// Bound the wait in all three cases. A quiet screen can have its final
+/// capture while the finger is still resting on it.
+struct ScrollFeedback: Equatable {
+    let lift: Double
+    func ready(captured: Double, moving: Bool, now: Double) -> Bool {
+        if now - lift >= 0.45 { return true }
+        if captured <= lift { return now - lift >= 0.25 }
+        return !moving || now - captured >= 0.16
+    }
+}
