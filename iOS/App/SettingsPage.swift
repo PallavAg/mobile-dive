@@ -58,7 +58,7 @@ struct SettingsPage: View {
             }
             .task(id: speaks) { if speaks { BetterVoice.shared.get() } }
             FlightSection(title: "Start from any app") {
-                ForEach(StartWay.allCases) { way in
+                ForEach(StartWay.allCases.filter { !FlightDevice.isPad || $0 != .action }) { way in
                     NavigationLink { StartWayPage(way: way) } label: { FlightRow(title: way.name, icon: way.icon) { RowArrow() } }
                         .buttonStyle(RowButton()).accessibilityIdentifier("flight.start." + way.rawValue)
                 }

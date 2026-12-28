@@ -4,8 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/flight-screens.XXXXXXXX")
 trap 'rm -r "$work"' EXIT
+cp iOS/App/KeyboardLayouts.json "$work/"
 {
  echo 'import ImageIO'
+ sed -n '/^struct PilotInstructions {/,/^}$/p' iOS/App/PhoneSession.swift
  sed -n '/^enum CaptureStep:/,/^}$/p' iOS/App/Capture.swift
  sed '$d' Tests/Flight/Voice.swift
  sed -n '/^    func prepareControlPlayback(.*-> Bool {$/,/^    }$/p; /^    private func configureAudio(/,/^    }$/p' iOS/App/Capture.swift

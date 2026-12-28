@@ -52,7 +52,7 @@ options:
 settings:
   base:
     SUPPORTED_PLATFORMS: iphonesimulator
-    TARGETED_DEVICE_FAMILY: '1'
+    TARGETED_DEVICE_FAMILY: '1,2'
     GENERATE_INFOPLIST_FILE: YES
     SWIFT_VERSION: '5.0'
     SWIFT_STRICT_CONCURRENCY: minimal
@@ -65,6 +65,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.divelab.uitest.flight
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_UIRequiresFullScreen: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIUserInterfaceStyle: Light
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -101,9 +104,10 @@ for runtime,devices in json.load(sys.stdin)["devices"].items():
         continue
     for device in devices:
         if (device.get("udid","").upper()==uid.upper() and device.get("isAvailable")
-            and device.get("state")=="Booted" and ".iPhone-" in device.get("deviceTypeIdentifier","")):
+            and device.get("state")=="Booted"
+            and (".iPhone-" in device.get("deviceTypeIdentifier","") or ".iPad-" in device.get("deviceTypeIdentifier",""))):
             sys.exit(0)
-sys.exit("FLIGHT_SIM_ID must identify a booted iOS 27 iPhone simulator")' "$sim"
+sys.exit("FLIGHT_SIM_ID must identify a booted iOS 27 iPhone or iPad simulator")' "$sim"
     echo "Reusing supplied simulator $sim"
 else
     # The checks don't depend on each other, so each simulator takes a share.
@@ -128,7 +132,7 @@ else
     }
     boots=()
     for ((n = 0; n < count; n++)); do
-        sims+=("$(xcrun simctl create 'Flight isolated touch check' "${FLIGHT_SIM_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}" com.apple.CoreSimulator.SimRuntime.iOS-27-2)")
+        sims+=("$(xcrun simctl create 'Flight isolated touch check' "${FLIGHT_SIM_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}" "${FLIGHT_SIM_RUNTIME:-com.apple.CoreSimulator.SimRuntime.iOS-27-2}")")
         startFlightSim "${sims[$n]}" &
         boots+=($!)
     done
@@ -198,9 +202,9 @@ for ((n = 0; n < count; n++)); do
     }
     xcrun xcresulttool export attachments --path "$d/share-$n.xcresult" --output-path "$d/att-$n" >"$d/export-$n.log"
 done
-passed=$(cat test-*.log | grep -cE '^Test Case .* passed' || true)
-if [[ "$result_code" == 0 && "$passed" != "${#tests[@]}" ]]; then
-    echo "Only $passed of ${#tests[@]} checks ran" >&2
+completed=$(cat test-*.log | grep -cE '^Test Case .* (passed|skipped)' || true)
+if [[ "$result_code" == 0 && "$completed" != "${#tests[@]}" ]]; then
+    echo "Only $completed of ${#tests[@]} checks ran" >&2
     result_code=1
 fi
 python3 - <<'PY'

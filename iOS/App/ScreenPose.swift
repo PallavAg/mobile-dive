@@ -1,5 +1,22 @@
 import CoreGraphics
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// Full-screen iPadOS checks. Non-UIKit offline test harnesses treat the device as a phone.
+enum FlightDevice {
+    #if canImport(UIKit)
+    static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    @MainActor static func fullScreen(_ window: UIWindow) -> Bool {
+        guard let screen = window.windowScene?.screen else { return false }
+        let a = window.bounds.size, b = screen.bounds.size
+        return abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
+    }
+    #else
+    static let isPad = false
+    #endif
+}
 
 /// The lit screen of this phone. An iPhone Duo has two, each with a touch panel
 /// that keeps its own frame when the picture on it turns.
@@ -19,9 +36,7 @@ struct ScreenPose: Equatable, Sendable, Decodable {
     var upright: CGSize { turn % 2 == 0 ? panel : CGSize(width: height, height: width) }
     /// The upright screen with its longer side at most `limit`, in even pixels.
     func size(within limit: CGFloat) -> CGSize {
-        let scale = min(1, limit / max(upright.width, upright.height))
-        func even(_ side: CGFloat) -> CGFloat { max(2, (side * scale / 2).rounded() * 2) }
-        return CGSize(width: even(upright.width), height: even(upright.height))
+        ScreenFit.renderSize(upright, limit: limit)
     }
     /// Where a point of the upright screen is on the panel, both as fractions.
     /// Measured on an iPhone Duo by DIYgod/pinky and pymobiledevice3.
@@ -41,6 +56,16 @@ struct ScreenPose: Equatable, Sendable, Decodable {
 /// frame of a turned screen, a turned one, or one with bars around it after a
 /// fold. Only shapes are compared. Origins are at the top left.
 enum ScreenFit {
+    /// Even pixel dimensions for WebRTC/ScreenCaptureKit, capping the long edge
+    /// in either orientation without forcing portrait or a specific tablet aspect ratio.
+    static func renderSize(_ size: CGSize, scale: CGFloat = 1, limit: CGFloat = 1536) -> CGSize {
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
+              scale.isFinite, scale > 0 else { return .zero }
+        let ratio = min(scale, limit / max(size.width, size.height))
+        func even(_ side: CGFloat) -> CGFloat { max(2, (side * ratio / 2).rounded() * 2) }
+        return CGSize(width: even(size.width), height: even(size.height))
+    }
+
     struct Plan: Equatable {
         var crop: CGRect
         /// Quarter turns clockwise.

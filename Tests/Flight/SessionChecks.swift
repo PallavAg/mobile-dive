@@ -502,6 +502,7 @@ final class TestDriver {
     func settle()async throws {settled+=1}
     func confirm(){confirmed+=1}
     var latestFrame:CGImage? {frame}
+    var pose:ScreenPose?
     var service:TestSession? {self}
     var session:TestSession? {self}
     var capture:TestSession? {self}

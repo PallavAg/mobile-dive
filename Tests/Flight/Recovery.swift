@@ -119,9 +119,16 @@ class Feed {
         let asked=phone.asked
         for _ in 0..<200 where phone.asked<asked+2 {try await Task.sleep(for:.milliseconds(25))}
         precondition(t.capture?.pose==inner && t.revision==4)
+        // Rotating a single-screen iPad updates the mapping and drops old steps.
+        t.monitor?.cancel()
+        t.capture?.pose=ScreenPose(id:1,width:1640,height:2360,turn:0,screens:1)
+        phone.pose=ScreenPose(id:1,width:1640,height:2360,turn:3,screens:1)
+        await t.followDisplay(t.ticket,driver:phone)
+        precondition(t.revision==5 && t.session?.revisions==revisions+2 && t.link?.marks.last=="rotation")
+        await t.followDisplay(t.ticket,driver:phone)
+        precondition(t.revision==5 && t.capture?.pose==phone.pose)
         // Nothing asked for two minutes ends a call. Work, a question, an answer
         // being read or the owner's voice keep it, and nothing else limits it.
-        t.monitor?.cancel()
         precondition(t.quiet(from:0,to:300)==120)
         precondition(t.quiet(from:0,to:10_800){t.session?.busyAt=($0/100).rounded(.down)*100}==nil)
         // One renewal in the first two minutes, then one a minute for three hours.

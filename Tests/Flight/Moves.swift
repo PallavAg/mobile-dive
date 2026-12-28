@@ -14,9 +14,10 @@ enum RouterVault { static func read() -> String? { nil } }
         precondition(read("tap", #"{"x":294,"y":640,"then":[{"target":"5","x":147,"y":320}]}"#) == .taps([CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.25, y: 0.25)]))
         guard case .refused = read("tap", #"{"x":294,"y":640,"then":[{"x":900,"y":320}]}"#) else { preconditionFailure() }
         precondition(read("press_and_hold", #"{"target":"Mail","x":294,"y":640}"#) == .hold(0.5, 0.5, Gesture.press) && read("press_and_hold", #"{"x":294,"y":640,"seconds":3}"#) == .hold(0.5, 0.5, 3))
-        // Two apps side by side on an open iPhone Duo: only a phone that folds is told, and
-        // every step is one a model already has. Home, an icon's menu, then two taps.
+        // Two apps side by side on an open iPhone Duo: only a foldable iPhone is told, never iPad.
         precondition(PhoneMove.manual(pixels: true, folds: true).contains("Open in Split View") && !PhoneMove.manual(pixels: true, folds: false).contains("Split View"))
+        precondition(!PhoneMove.manual(pixels: true, folds: true, pad: true).contains("Split View"))
+        precondition(PhoneMove.manual(pixels: true, folds: false, pad: true).contains("unlocked iPad") && PhoneMove.manual(pixels: true, folds: false, pad: true).contains("After rotation the picture may have black bars"))
         guard case .gestures(let leave) = read("press", #"{"button":"home"}"#), leave == [.home],
               case .hold = read("press_and_hold", #"{"target":"Mail","x":900,"y":400}"#, (1280, 900)),
               case .tap = read("tap", #"{"target":"Open in Split View","x":560,"y":790}"#, (1280, 900)) else { preconditionFailure() }

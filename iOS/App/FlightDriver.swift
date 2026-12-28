@@ -85,7 +85,7 @@ final class FlightDriver:@unchecked Sendable {
         }
     }
     private func spot(_ point:CGPoint)->CGPoint {
-        guard let pose,pose.folds else {return point}
+        guard let pose,pose.folds || FlightDevice.isPad else {return point}
         return pose.touch(point)
     }
     func support() async -> FlightSupport {

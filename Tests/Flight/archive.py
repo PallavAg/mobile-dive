@@ -20,11 +20,15 @@ def verify(b,identifier):
     assert i['CFBundleIdentifier']==identifier
     assert ('NSCameraUsageDescription' in i)==(b==root)
     if int(i['CFBundleVersion'])>=6:
-        assert i['UIDeviceFamily']==[1]
+        assert i['UIDeviceFamily']==[1,2]
         assert not any(path.name in ('BuildManifest.plist', 'Image.dmg', 'DeveloperImage')
                        or path.suffix in ('.trustcache', '.cryptex_info', '.root_hash')
                        for path in b.rglob('*'))
         if b == root:
+            assert i.get('UIRequiresFullScreen') is True
+            assert set(i.get('UISupportedInterfaceOrientations~ipad', []))=={
+                'UIInterfaceOrientationPortrait','UIInterfaceOrientationPortraitUpsideDown',
+                'UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight'}
             exe=(b/i['CFBundleExecutable']).read_bytes()
             assert b'https://gs.apple.com/TSS/controller?action=2' in exe
             assert b'raw.githubusercontent.com/doronz88/DeveloperDiskImage/' in exe

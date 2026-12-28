@@ -31,8 +31,78 @@ import Foundation
         plans()
         pictures()
         cursor()
+        try await ipad()
         try await calls()
         print("Passed \(count) screen, fold and touch checks.")
+    }
+
+    /// Full-screen iPadOS geometry: portrait, landscape, 4:3, rotation mapping,
+    /// black-bar rejection and Duo Split View exclusion.
+    static func ipad() async throws {
+        let air = CGSize(width: 1640, height: 2360)
+        let portrait = CGSize(width: 1068, height: 1536)
+        check(ScreenFit.renderSize(air) == portrait, "iPad Air 11-inch portrait")
+        check(ScreenFit.renderSize(CGSize(width: 1180, height: 820), scale: 2) ==
+              CGSize(width: 1536, height: 1068), "iPad landscape at 2x")
+        check(ScreenFit.renderSize(CGSize(width: 2048, height: 1536)) ==
+              CGSize(width: 1536, height: 1152), "4:3 iPad landscape")
+        check(ScreenFit.renderSize(CGSize(width: 1536, height: 2048)) ==
+              CGSize(width: 1152, height: 1536), "4:3 iPad portrait")
+        check(ScreenFit.renderSize(CGSize(width: 768, height: 1024)) ==
+              CGSize(width: 768, height: 1024), "no upscaling")
+        check(ScreenFit.renderSize(.zero) == .zero, "missing capture")
+        check(ScreenFit.renderSize(CGSize(width: CGFloat.infinity, height: 1)) == .zero, "invalid capture")
+        // Prompt: iPad names iPad + rotation bars, never Duo Split View; Duo keeps Split View.
+        let padPortrait = PilotInstructions(width: 1068, height: 1536, pad: true).text
+        let padLandscape = PilotInstructions(width: 1536, height: 1068, pad: true, folds: true).text
+        let duoWide = PilotInstructions(width: 1536, height: 1080, pad: false, folds: true).text
+        let phone = PilotInstructions(width: 706, height: 1536, pad: false, folds: false).text
+        check(padPortrait.contains("portrait iPad") && padPortrait.contains("After rotation the picture may have black bars"), "iPad portrait prompt")
+        check(padLandscape.contains("landscape iPad") && !padLandscape.contains("Split View"), "iPad never receives Duo Split View")
+        check(duoWide.contains("Open in Split View"), "Duo Split View preserved")
+        check(phone.contains("portrait iPhone") && !phone.contains("Split View") && !phone.contains("black bars"), "plain iPhone prompt unchanged")
+
+        let media = Media()
+        let aim = CGPoint(x: 0.27, y: 0.82)
+        for turn in 0...3 {
+            let pose = ScreenPose(id: 1, width: 1640, height: 2360, turn: turn, screens: 1)
+            let panelPoint = pose.touch(aim)
+            let raw = spot(panelPoint, air)
+            let upright = media.screen(raw, .init(marked: turn), pose: pose)
+            let size = upright.extent.size
+            check(size == pose.size(within: 1536), "turned iPad frame")
+            let prompt = PilotInstructions(width: Int(size.width), height: Int(size.height), pad: true).text
+            check(prompt.contains(turn % 2 == 0 ? "portrait iPad" : "landscape iPad") &&
+                  prompt.contains("\(Int(size.width)) by \(Int(size.height)) pixels"), "iPad prompt matches frame")
+            let image = media.renderer.createCGImage(upright, from: upright.extent)!
+            check(near(brightest(image), aim), "visible spot for iPad turn \(turn)")
+            if turn % 2 == 1 {
+                let oriented = media.screen(spot(aim, size), .init(), pose: pose)
+                check(near(brightest(media.renderer.createCGImage(oriented, from: oriented.extent)!), aim), "already landscape")
+            }
+            for canvas in [size, portrait] {
+                let w = Int(canvas.width), h = Int(canvas.height)
+                let output = await SkydiveRenderer(width: w, height: h).prepare(image, time: Date(), compareWith: nil)!
+                let sent = CIImage(cvPixelBuffer: output.buffer)
+                let seen = brightest(media.renderer.createCGImage(sent, from: sent.extent)!)
+                let area = ScreenFit.area(of: size, in: canvas)
+                var cursor = PilotCursor(width: w, height: h, area: area)
+                guard case .action(.tap(let point))? = try? cursor.decode(
+                    ["type": "computer.click", "x": seen.x * canvas.width, "y": seen.y * canvas.height], now: 0) else {
+                    return check(false, "iPad tap rejected")
+                }
+                check(near(pose.touch(point), panelPoint), "iPad image to panel after turn \(turn)")
+                if area.height < 1 {
+                    check((try? cursor.decode(["type": "computer.click", "x": 100, "y": 0], now: 1)) == nil, "rotation bars reject input")
+                }
+            }
+        }
+        // 4:3 iPad landscape -> portrait letterboxed mapping.
+        let fourThree = ScreenPose(id: 1, width: 1536, height: 2048, turn: 1, screens: 1)
+        let landscape43 = fourThree.size(within: 1536)
+        check(landscape43 == CGSize(width: 1536, height: 1152), "4:3 landscape rendered size")
+        let area43 = ScreenFit.area(of: landscape43, in: CGSize(width: 1152, height: 1536))
+        check(area43.width == 1 && area43.height < 1 && abs(area43.midY - 0.5) < 0.001, "4:3 rotation bars centered")
     }
 
     static func poses() {
