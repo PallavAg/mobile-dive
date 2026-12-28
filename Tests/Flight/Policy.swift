@@ -96,9 +96,24 @@ import Foundation
             }
             precondition(FlightPolicy.steps(for: gesture, layout: turkishQ) == [.text(body["text"] ?? "ı")])
         }
-        let word = String(repeating: "ğ", count: 60)
+        let word = String(repeating: "ğ", count: 40)
         precondition(FlightPolicy.steps(for: .text(word + "İstanbul"), layout: turkishQ) == [.text(word), .text("İstanbul")])
         precondition(FlightPolicy.steps(for: .text(word + "🧭"), layout: turkishQ) == nil)
+        // An accent and its base letter must go to the same native call.
+        let prefix=String(repeating:"a",count:39)
+        precondition(FlightPolicy.steps(for:.text(prefix+"e\u{301}"),layout:us) == [.text(prefix),.text("é")])
+        for layout in TypingLayout.layouts {
+            let sample=layout.id == turkishQ.id ? "İİııiI ğğüşşöç ₺" : layout.keys.keys.sorted().prefix(24).joined(separator:" ")
+            let input=String(repeating:sample,count:4).precomposedStringWithCanonicalMapping
+            guard let expected=layout.strokes(for:input) else {preconditionFailure(layout.name)}
+            let pieces=FlightPolicy.steps(for:.text(input),layout:layout)!
+            let codes=pieces.flatMap { gesture -> [UInt16] in
+                guard case .text(let part)=gesture,let strokes=layout.strokes(for:part) else {preconditionFailure()}
+                precondition(strokes.count <= 40)
+                return strokes
+            }
+            precondition(codes==expected,layout.name)
+        }
         precondition(FlightPolicy.steps(for: .text("a\nb"), layout: us) == nil)
         precondition(FlightPolicy.steps(for: .text(String(repeating: "a", count: 117) + "[[skydive:open:Clock]]"), layout: us) == nil)
         precondition(FlightScene(ok:true,pid:27).valid)

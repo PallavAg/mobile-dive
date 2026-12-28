@@ -878,10 +878,12 @@ import Foundation
 
     private func deliver(_ gestures: [Gesture], each: (Double) -> Void = { _ in }) async -> Bool {
         for gesture in gestures {
-            // Nothing was sent yet, so waiting for a repair is safe.
+            // A repair invalidates the picture that prompted this gesture.
             if !gesture.navigation {
+                let expected=view
                 let limit = now + 6
                 while alive, clear?() == false, now < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(60)) }
+                guard expected == view, clear?() != false else { return false }
             }
             each(now)
             guard gesture.valid, alive, !Task.isCancelled, let perform else { return false }

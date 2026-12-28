@@ -19,10 +19,16 @@ enum PairStore {static func read()throws->Data{Data()}}
 enum FlightPort {static let usual:UInt16=49152;static func remembered()->UInt16? {58104}}
 class Feed {
     var revisions=0, fences=0, busyAt=0.0
+    var boundary=0.0
     func fence(){fences+=1}
-    func changeView(_ n:UInt64,after:Double){revisions+=1}
+    func changeView(_ n:UInt64,after:Double){revisions+=1;boundary=after}
 }
 @MainActor final class FlightDriver {
+    static var failOpenRead=false
+    var recoverOnReset:Int?
+    var touchAvailable=true, checks=0, releases=0
+    func refreshTouch()async->Bool {checks+=1;return touchAvailable}
+    func releaseReader()async {releases+=1}
     var readFailures=[String:Int]()
     var closed=false,failed=false,resets=0,prepared=0,asked=0
     var pose:ScreenPose?
@@ -31,10 +37,15 @@ class Feed {
     init(names:Int=7){self.names=names}
     func prepare()async{prepared+=1}
     func current(budget:Int=650)async->FlightScene?{failed ? nil:FlightScene(ok:true,pid:42)}
-    var heals=0
-    func heal()async->Bool {heals+=1;return true}
-    func reopenContext()async->FlightScene? {resets+=1;return nil}
-    func open(_ data:Data,port:UInt16)async->FlightAttempt {.at(.done,.none,port:port)}
+    func reopenContext()async->FlightScene? {
+        resets+=1
+        if resets==recoverOnReset {failed=false}
+        return await current()
+    }
+    func open(_ data:Data,port:UInt16)async->FlightAttempt {
+        failed=Self.failOpenRead
+        return .at(.done,.none,port:port)
+    }
     func close()async{closed=true}
 }
 @main @MainActor final class Trial {
@@ -45,7 +56,7 @@ class Feed {
     var lastApp:String?,outside:Int32=0,stranger:Int32?,stuck=false,switches=0
     var monitor:Task<Void,Never>?, pending=false,arriving=0.0,recovery=ControlRecovery(),recoveryCount=0,messages=[SessionNotices.Event]()
     lazy var notices=SessionNotices{self.messages.append($0)}
-    var healedAt=0.0,ask:Int?,voice=Voice(),controls=Controls(),level:Float=0,askedAt=0.0,renewedAt=0.0
+    var ask:Int?,voice=Voice(),controls=Controls(),level:Float=0,askedAt=0.0,renewedAt=0.0
     /// The clock moves in steps, and says when the call was found forgotten.
     func quiet(from start:Double,to end:Double,_ each:(Double)->Void={_ in})->Double? {
         askedAt=start;renewedAt=start
@@ -55,7 +66,66 @@ class Feed {
     func audit(_ s:String){precondition(s=="recovering")}
     func tell(_ front:Int32){}
     func advance(_ time:Double){now=time;capture?.lastAudioAt=time}
+    static func interruption(recoverAt:Int?) async throws {
+        let t=Trial(),old=t.driver!
+        old.failed=true
+        old.recoverOnReset=recoverAt
+        FlightDriver.failOpenRead=true
+        defer {t.monitor?.cancel();FlightDriver.failOpenRead=false}
+        _=t.recovery.step(at:4,lastValid:0)
+        _=t.recovery.step(at:7,lastValid:0)
+        t.advance(12)
+        t.supervise(t.ticket)
+        for _ in 0..<120 where old.resets < (recoverAt ?? 2) {try await Task.sleep(for:.milliseconds(25))}
+        precondition(t.driver===old && !old.closed && t.session?.fences==1)
+        if recoverAt==nil {
+            precondition(t.mediaReady(t.ticket) && !t.ready(t.ticket) && t.session?.revisions==0)
+            // Voice stayed live. No new controls until an actual valid read.
+            t.advance(14)
+            old.failed=false
+        }
+        for _ in 0..<120 where t.recovery.paused {try await Task.sleep(for:.milliseconds(25))}
+        precondition(t.ready(t.ticket) && old.resets==(recoverAt ?? 2))
+        precondition(t.session?.revisions==1 && t.session?.boundary==t.now && t.pid==42)
+    }
+    static func touchOutage() async throws {
+        let t=Trial(),old=t.driver!
+        t.advance(4)
+        t.lastContext=t.now
+        t.requestTouchRefresh()
+        t.requestTouchRefresh()
+        old.touchAvailable=false
+        precondition(t.recovery.paused && t.session?.fences==1 && t.mediaReady(t.ticket))
+        t.supervise(t.ticket)
+        defer {t.monitor?.cancel()}
+        for _ in 0..<120 where old.checks<1 {try await Task.sleep(for:.milliseconds(25))}
+        precondition(t.recovery.touchFailures==1 && !t.ready(t.ticket))
+        precondition(t.session?.revisions==0 && !t.recovery.canCheckTouch(at:5.9))
+        old.touchAvailable=true
+        t.advance(6)
+        for _ in 0..<120 where t.recovery.paused {try await Task.sleep(for:.milliseconds(25))}
+        precondition(old.checks==2 && t.ready(t.ticket) && t.session?.revisions==1)
+        precondition(t.session?.boundary==6 && t.driver===old && t.recoveryCount==1)
+        // A persistent touch failure gets a new paired link even when the
+        // old link keeps reporting an otherwise valid foreground app.
+        t.requestTouchRefresh()
+        old.touchAvailable=false
+        for _ in 0..<120 where old.checks<3 {try await Task.sleep(for:.milliseconds(25))}
+        for now in [10.0,13,18] {
+            t.advance(now)
+            try await Task.sleep(for:.milliseconds(500))
+        }
+        for _ in 0..<120 where t.driver===old || t.recovery.paused {try await Task.sleep(for:.milliseconds(25))}
+        precondition(t.driver !== old && old.releases==1 && old.closed)
+        precondition(t.session?.fences==2 && t.ready(t.ticket) && t.driver?.checks==1)
+    }
     static func main()async throws {
+        try await touchOutage()
+        print("Passed touch recovery with a healthy reader, no replay, one fence and a fresh foreground check")
+        try await interruption(recoverAt:1)
+        try await interruption(recoverAt:2)
+        try await interruption(recoverAt:nil)
+        print("Passed same-app returns before and after a failed replacement, and continued voice during an outage")
         let t=Trial(), old=t.driver!
         old.failed=true
         t.advance(4)
@@ -69,9 +139,9 @@ class Feed {
         precondition(t.recoveryCount==0 && t.session?.fences==0)
         t.advance(12)
         for _ in 0..<200 where t.driver===old || t.recovery.paused || t.driver?.prepared != 1 {try await Task.sleep(for:.milliseconds(25))}
-        precondition(t.driver !== old && old.closed && old.heals==0 && t.driver?.prepared==1 && t.ready(t.ticket) && !t.ready(UUID()))
-        precondition(t.recoveryCount==1 && t.session?.fences==1 && t.session?.revisions==1)
-        precondition(t.messages.isEmpty)
+        precondition(t.driver !== old && old.closed && t.driver?.prepared==1 && t.ready(t.ticket) && !t.ready(UUID()))
+        precondition(t.recoveryCount==1 && t.session?.fences==1 && t.session?.revisions==1 && t.session?.boundary==12)
+        precondition(t.messages.isEmpty && t.driver?.checks==1)
         // An app that opens by itself starts a new view. One the session asked
         // for already did.
         t.adopt(FlightScene(ok:true,pid:50),since:12)

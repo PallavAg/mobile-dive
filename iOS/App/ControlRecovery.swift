@@ -1,14 +1,27 @@
 import Foundation
 
-/// Only the monitor initiates reconnection. A valid foreground read resets
-/// the retry schedule. Input goes on while only the lookup is slow, as it is on
-/// a heavy web page, and pauses once the connection itself has to be replaced.
+/// Only the monitor initiates reconnection. Recovery requires a valid foreground
+/// read and, after a pause, a working touch channel. A slow lookup on a
+/// heavy web page alone does not pause input.
 /// Losing input does not terminate media sharing.
 struct ControlRecovery {
     enum Action: Equatable { case poll, reopenContext, replaceDriver }
     private(set) var attempt = 0
     private var next = 0.0
-    var paused: Bool { attempt >= 3 }
+    // A healthy foreground reader says nothing about the separate touch channel.
+    private(set) var touchPending = false
+    private(set) var touchFailures = 0
+    private var nextTouch = 0.0
+    var paused: Bool { attempt >= 3 || touchPending }
+    mutating func requestTouch() {
+        touchPending = true
+    }
+    func canCheckTouch(at now:Double) -> Bool { now >= nextTouch }
+    mutating func touchFailed(at now:Double) {
+        touchPending = true
+        touchFailures += 1
+        nextTouch = now + min(15,Double(touchFailures) * 2)
+    }
     static let expiry = 2.4
     mutating func step(at now: Double, lastValid: Double) -> Action {
         guard now - lastValid >= Self.expiry, now >= next else { return .poll }

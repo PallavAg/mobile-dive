@@ -30,12 +30,13 @@ enum RouterVault { static func read() -> String? { nil } }
         }
         // Long and curly text goes in pieces the keyboard has.
         guard case .gestures(let typed) = read("type_text", "{\"text\":\"\u{201C}Caf\u{E9}\u{201D} " + String(repeating: "a", count: 300) + "\",\"submit\":true}") else { preconditionFailure() }
-        precondition(typed.count == 4 && typed.last == .enter && typed.allSatisfy(FlightPolicy.supports))
+        precondition(typed.count == 9 && typed.last == .enter && typed.allSatisfy(FlightPolicy.supports))
         guard case .refused = read("type_text", #"{"text":"日本"}"#) else { preconditionFailure() }
         let us = TypingLayout.selected(TypingLayout.defaultID)
         let turkishQ = TypingLayout.selected("tr-t-k0-osx-qwerty-var")
         let phrase = "İstanbul, Iğdır, Çeşme, Özgür, ŞÜKRÜ! 50 ₺"
-        precondition(PhoneMove.typing(phrase.decomposedStringWithCanonicalMapping, layout: turkishQ) == [.text(phrase)])
+        precondition(PhoneMove.typing(phrase.decomposedStringWithCanonicalMapping, layout: turkishQ) ==
+                     [.text(String(phrase.prefix(40))),.text(String(phrase.dropFirst(40)))])
         precondition(PhoneMove.typing("Çay\r\n“İyi”", layout: turkishQ) == [.text("Çay"), .enter, .text("\"İyi\"")])
         precondition(PhoneMove.typing("Café", layout: us) == [.text("Café")])
         precondition(PhoneMove.typing("Çay🧭", layout: turkishQ) == nil)
@@ -44,7 +45,7 @@ enum RouterVault { static func read() -> String? { nil } }
         precondition(PhoneMove.typing("hello", layout: .screen) == nil)
         precondition(!PhoneMove.tools(pixels: false, layout: .screen).contains { $0["name"] as? String == "type_text" })
         precondition(us.refusal("Şükrü ş").contains("US keyboard doesn't have Ş ş."))
-        let prefix = String(repeating: "a", count: 119)
+        let prefix = String(repeating: "a", count: 40)
         let chunks = PhoneMove.typing(prefix + "ışık", layout: turkishQ)
         precondition(chunks == [.text(prefix), .text("ışık")])
         precondition(chunks!.allSatisfy { FlightPolicy.supports($0, layout: turkishQ) })
