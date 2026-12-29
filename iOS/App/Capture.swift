@@ -191,7 +191,7 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             shape = Self.shape(info, orientation: orientation)
             newest = (pixels, shape)
         } else {
-            guard CVPixelBufferGetHeight(pixels) > CVPixelBufferGetWidth(pixels),
+            guard UIDevice.current.userInterfaceIdiom == .pad || CVPixelBufferGetHeight(pixels) > CVPixelBufferGetWidth(pixels),
                   orientation == nil || orientation == CGImagePropertyOrientation.up.rawValue else {
                 finish("Turn your iPhone upright, then start again.")
                 return
@@ -478,7 +478,7 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                 // Which screen this describes isn't certain, and the other one
                 // may light up later. Take whole frames and find it in them.
             } else if points.width > 0, points.height > 0 {
-                guard points.height > points.width else { end("Turn your iPhone upright and try again."); return }
+                guard UIDevice.current.userInterfaceIdiom == .pad || points.height > points.width else { end("Turn your iPhone upright and try again."); return }
                 let scale = min(max(1, CGFloat(filter.pointPixelScale)), 1536 / points.height)
                 config.width = max(2, Int((points.width * scale / 2).rounded()) * 2)
                 config.height = max(2, Int((points.height * scale / 2).rounded()) * 2)

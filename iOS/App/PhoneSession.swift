@@ -326,7 +326,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         try Task.checkCancellation()
         let pc=local.peer
         let w=Int(capture.size.width)/2*2, h=Int(capture.size.height)/2*2
-        guard w>0, h>w || (h>0 && capture.pose?.folds == true) else {throw GlideError("Keep your iPhone upright.")}
+        guard w>0, h>w || (h>0 && (capture.pose?.folds == true || UIDevice.current.userInterfaceIdiom == .pad)) else {throw GlideError("Keep your iPhone upright.")}
         cursor=PilotCursor(width:w,height:h)
         onStartup?("service-request")
         let sdp:String
