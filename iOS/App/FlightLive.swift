@@ -96,7 +96,10 @@ import AVFAudio
     /// Who runs the phone. Changed between calls only.
     @Published private(set) var brain=Brain.chosen
     private var connected:Bool {
-        switch brain {
+#if DEBUG && DIVE_MCP
+        if RemoteCall.selected {return true}
+#endif
+        return switch brain {
         case .skydive:account.signedIn
         case .mix:RouterVault.saved
         case .phone:PhoneMind.shared.state == .ready
@@ -109,6 +112,9 @@ import AVFAudio
         Brain.chosen=next;brain=next;signedIn=connected;lastAnswer=nil;dismissError()
     }
     private func dial()->any PhoneCall {
+#if DEBUG && DIVE_MCP
+        if RemoteCall.selected {return RemoteCall()}
+#endif
         switch brain {
         case .skydive:return PhoneSession()
         case .mix:return RouterCall(setup:.saved)
@@ -717,6 +723,18 @@ import AVFAudio
             }
         }
         service.onFrame={ [weak self] in if self?.ticket==id {self?.frames+=1} }
+#if DEBUG && DIVE_MCP
+        if let remote=service as? RemoteCall {
+            remote.controls={ [weak self] in await self?.driver?.controls() }
+            remote.foregroundMatches={ [weak self] in
+                guard let self,self.ready(id),let driver=self.driver,
+                      let front=await driver.current(),front.valid,self.ready(id),
+                      self.driver === driver,front.pid==self.pid,self.now>=self.arriving,
+                      self.pid != ProcessInfo.processInfo.processIdentifier else {return false}
+                return true
+            }
+        }
+#endif
         (service as? RouterCall)?.controls={ [weak self] in await self?.driver?.controls() }
         (service as? RouterCall)?.onStage={ [weak self] in if self?.ticket==id {self?.activity.show($0)} }
         service.onError={ [weak self,weak service] reason in
@@ -726,6 +744,12 @@ import AVFAudio
         service.onAsk={ [weak self] request in
             guard let self,self.ticket==id,self.phase == .live else {return false}
             self.ask=request
+#if DEBUG && DIVE_MCP
+            if self.session is RemoteCall {
+                // Never speak a remote prompt or fall back to a different app.
+                return await self.desk.show(request) && self.ticket==id
+            }
+#endif
             self.speak("Is this OK? "+request.text)
             if self.app.applicationState != .active,await !self.desk.show(request) {await self.comeForward()}
             return self.ticket==id
@@ -828,6 +852,9 @@ import AVFAudio
     }
     /// Without the app in front, a report of steps says little.
     private func tell(_ front:Int32) {
+#if DEBUG && DIVE_MCP
+        if session is RemoteCall {return}
+#endif
         guard brain == .phone,let driver else {return}
         (session as? RouterCall)?.front=""
         Task {
@@ -1005,6 +1032,9 @@ import AVFAudio
         // again here cost up to 0.95 s in front of a tap on a heavy web page.
         let deadline=origin+(command.navigation ? 4.5:1.55)
         guard now<deadline,open(),revision==view,service.alive else {return refuse("late \(now>=deadline), ready \(open()), other app in front \(revision != view)")}
+#if DEBUG && DIVE_MCP
+        if let remote=service as? RemoteCall,!remote.canIssue(command) {return false}
+#endif
         if command.navigation {arriving=deadline}
         let sent=await driver.issue(command,app:requested,before:deadline)
         try check(id)
