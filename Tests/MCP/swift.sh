@@ -32,4 +32,4 @@ if [[ ${runner[1]} == macosx ]]; then
 else
     cat RemoteCall.swift
 fi
-} | "${@}" xcrun "${runner[@]}" -D DEBUG -D DIVE_MCP -
+} | xcrun "${runner[@]}" -D DEBUG -D DIVE_MCP -

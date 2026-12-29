@@ -1,50 +1,84 @@
-# 개인용 iPhone MCP
+# Controlling a debug iPhone from an MCP client
 
-아이폰과 Mac mini가 같은 신뢰 Wi-Fi/LAN에 있어야 합니다. 아이폰이 Mobile Dive의 로컬 VPN으로 전환해도 Mac의 사설 IPv4로 직접 연결하도록 설계했습니다. VPS에서는 기존의 인증된 SSH 경로로 Mac의 stdio 프로세스를 실행합니다. 아이폰의 Tailscale 주소, 공인 IP, 포트 포워딩, 새 VPN 경로는 쓰지 않습니다. 같은 LAN에 Mac이 없거나 게스트망 격리 등으로 직접 연결할 수 없으면 중단합니다.
+[한국어 안내](README.ko.md)
 
-## 기기 없이 먼저 확인
+Run the stdio bridge on a Mac on the same trusted LAN as the iPhone. A coding
+agent on that Mac can use it directly. A remote agent can run the same process
+over SSH to the Mac. The phone connects to the Mac's private IPv4 address
+even when its local VPN replaces another VPN. Do not forward TCP 47951 to
+the internet. Guest Wi-Fi that isolates devices will prevent a connection.
 
-저장소 루트에서 실행합니다. Python 3.11 이상과 OpenSSL이 필요합니다. Python 테스트는 임시 키와 루프백 모의 기기만 사용합니다.
+## Check without a phone
+
+From the repository root, use Python 3.11 or later and OpenSSL. The Python
+tests use temporary keys and a loopback peer. The Swift checks use the iOS
+SDK for type checking and synthetic frames on macOS for offline tests.
 
 ```sh
-# VPS
-vps-test-run python3 -B -m unittest discover -s Tests/MCP -v
-# Mac
+make test
+python3 -B -m unittest discover -s Tests/MCP -v
 bash Tests/MCP/swift.sh
 bash Tests/MCP/swift.sh --run
 ```
 
-첫 Swift 검사는 iOS SDK로 원격 코드와 실제 PhoneCall 규약을 타입 검사합니다. 두 번째는 Mac에서 합성 화면으로 승인과 거부, 화면 변경, 중복, 잠금, 만료를 검사합니다. 캡처·계정·키보드 정책은 대역을 쓰고 네트워크 연결은 시작하지 않습니다.
+## Prepare a personal build
 
-## 별도 승인 후 개인 기기 준비
-
-1. [개발 문서](../../Docs/Development.md)대로 개인 서명과 고유한 번들 ID를 준비합니다. Mac에서 `make test`를 먼저 실행합니다. 생성된 MobileDive 앱 타깃의 Debug **Active Compilation Conditions**에 상속값과 DIVE_FLIGHT를 유지하고 `DEBUG DIVE_MCP`를 추가합니다. Run의 Arguments Passed On Launch에 `-privateMCP`를 추가합니다. Release나 공유 Scheme에는 넣지 않습니다. 이 두 조건이 모두 맞는 개인 실행에서만 기존 통화가 MCP로 연결됩니다. 인자를 빼면 기존 제공자로 돌아갑니다.
-2. 개인 기기에 설치하고 [초기 설정](../../README.md#first-call)의 페어링, 개발자 모드, 연결 확인, 한 번 탭 테스트를 마칩니다. 로컬 네트워크·마이크·알림 배너를 허용합니다. 원격 모드에는 AI 로그인이 필요 없습니다. 시작 및 중지 버튼 이름과 통화 화면은 기존 제공자 표시를 그대로 씁니다. 원격 모드 확인은 아래 MCP 승인 문구로 합니다.
-3. Mac mini의 고정 사설 IPv4와 아이폰이 같은 신뢰망에 있는지 확인합니다. Mac 방화벽에서 TCP 47951을 아이폰 주소로 한정할 수 있는 환경에서만 진행합니다. 기존 SSH 호스트 키를 확인하고 VPS 전용 SSH 키는 가능하면 아래 서버 명령만 실행하도록 제한합니다. SSH 포워딩과 터미널 할당은 필요 없습니다.
-4. **아이폰과 개발용으로 페어링된 Mac mini에서만** 다음 명령을 실행합니다. 변수에는 Mac LAN 주소, 개발 기기 식별자, 앱 번들 ID를 지정합니다. 실행 시 실제 기기 컨테이너에 설정을 전송합니다.
+1. Follow [Development](../../Docs/Development.md) for signing and unique
+   bundle IDs. In the app target's Debug compilation conditions, keep the
+   inherited settings and DIVE_FLIGHT and add DEBUG DIVE_MCP. Use the launch
+   argument `-privateMCP` in a private Run scheme only. Omit the argument to
+   use the usual provider. The public TestFlight build cannot use this bridge.
+2. Install on your device. Complete [pairing and the tap test](../../README.md#first-call).
+   Allow local network, microphone and notification banners. The existing
+   call buttons retain their provider labels. Verify the MCP prompt before
+   approving. This mode does not require signing in to a model provider.
+3. On the paired Mac, set MAC_LAN_IP, DEVICE and APP_ID to the Mac's private
+   IPv4 address, the device identifier and the app bundle ID. This command
+   writes credentials to the installed app's container.
 
 ```sh
 python3 -B Tools/MCP/provision.py "$MAC_LAN_IP" --device "$DEVICE" --bundle "$APP_ID"
 ```
 
-Mac의 개인 디렉터리 `~/.mobile-dive`에 30일 인증서·개인 키와 기기 토큰의 SHA-256 검증값을 생성합니다. 앱에는 서버 주소·인증서 지문·임의 토큰이 임시 전달됩니다. 첫 원격 통화 때 앱이 캐시 파일을 지우고 잠금 해제 중에만 읽을 수 있는 이 기기의 Keychain으로 옮깁니다. 전송 후 곧바로 통화를 시작합니다. 기존 디렉터리는 덮어쓰지 않습니다. 전송 실패, 만료, 주소 변경, 분실 시 모든 서버를 중지하고 기존 디렉터리를 안전하게 격리한 뒤 새로 발급합니다. 개인 키나 설정 파일을 저장소·VPS·대화에 복사하지 않습니다.
+Start a call promptly to move the temporary configuration into the device's
+Keychain. Keep the private key and configuration off remote hosts and out of
+version control. The bridge stores a 30-day certificate, key and token digest
+in ~/.mobile-dive. Provisioning refuses to overwrite it. On expiration,
+address change or suspected loss, stop the bridge, secure the old directory
+separately and provision again.
 
-## 세 CLI 등록 예시
+## Register one client
 
-아래 경로와 SSH 별칭은 예시입니다. Mac의 같은 계정과 같은 스크립트 경로를 사용합니다. Mac mini 로컬에서는 아래 세 명령에서 `ssh -T -o ... dive-mac` 부분만 빼고 Python부터 실행합니다. VPS에서는 호스트 키가 이미 검증된 기존 SSH 별칭을 사용합니다.
+Replace the example paths with absolute paths on the Mac.
 
 ```sh
-claude mcp add --transport stdio mobile-dive -- ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes dive-mac /opt/homebrew/bin/python3 -B /Users/me/mobile-dive/Tools/MCP/bridge.py
-codex mcp add mobile-dive -- ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes dive-mac /opt/homebrew/bin/python3 -B /Users/me/mobile-dive/Tools/MCP/bridge.py
-agy mcp add --type stdio mobile-dive -- ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes dive-mac /opt/homebrew/bin/python3 -B /Users/me/mobile-dive/Tools/MCP/bridge.py
+codex mcp add mobile-dive -- /opt/homebrew/bin/python3 -B /Users/me/mobile-dive/Tools/MCP/bridge.py
+claude mcp add --transport stdio mobile-dive -- /opt/homebrew/bin/python3 -B /Users/me/mobile-dive/Tools/MCP/bridge.py
+agy mcp add --type stdio mobile-dive -- /opt/homebrew/bin/python3 -B /Users/me/mobile-dive/Tools/MCP/bridge.py
 ```
 
-## 첫 세션과 중지 확인
+For a remote client, insert `ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes dive-mac`
+before the Python executable. Use a verified SSH host alias and restrict the
+key to this command without forwarding or a terminal.
 
-1. 한 CLI에서 `listen`을 실행하고 6자리 번호를 확인합니다. 등록만으로 포트가 열리지 않습니다. 대기 시간은 90초이며 다른 CLI는 제어권을 얻을 수 없습니다.
-2. 직접 아이폰 앱을 열어 통화를 시작하고 전체 화면 공유를 승인합니다. 홈으로 나간 뒤 **MCP 번호가 일치할 때만** 승인합니다. 번호가 다르거나 알림이 없다면 화면 공유를 중지합니다. TLS 1.3 인증서 고정과 기기 인증을 거쳐도 승인 전에는 화면과 컨트롤을 보낼 수 없습니다.
-3. `status`가 connected이면 `screen`으로 JPEG와 frame ID를 받습니다. 화면 문구는 신뢰하지 않습니다. `controls`에 같은 frame을 주면 누를 수 있는 항목을 최대 100개까지 조회합니다. `open`에 frame과 app 이름 Calculator를 전달합니다. 알림을 길게 눌러 승인합니다. 앱으로 돌아가 화면이 바뀌면 명령이 거절될 수 있습니다.
-4. 새 화면마다 왼쪽 위를 원점으로 0 이상 1 미만 좌표를 씁니다. `tap`은 x,y, `swipe`는 x,y,u,v, `type`은 text를 받습니다. 조작마다 새 frame과 기기 승인이 필요합니다. 입력은 현재 키보드 배열이 지원하는 128바이트 이내의 한 줄입니다. 승인 알림에는 입력 길이만 보이므로 CLI에서 내용을 직접 확인합니다. 동적 화면, 앱 전환, 30초 경과, 사용한 frame은 거부될 수 있습니다. 결과가 불확실하면 자동 재시도하지 않습니다.
-5. 거절 후 동작이 없는지, 같은 frame을 재사용할 수 없는지, 두 번째 CLI가 거부되는지 확인합니다. 승인 대기 중 잠금·SSH 종료·화면 공유 중지를 각각 시험합니다. 기기의 공유 표시나 앱의 중지 버튼, CLI의 `stop`으로 종료합니다. 연결 유실은 하트비트 기준 약 5초, 전체 세션은 최대 10분이며 기존 유휴 종료도 적용됩니다. 실행 중 이미 iOS에 전달된 입력은 취소할 수 없습니다. 자동 재접속은 없습니다.
+## Try a session
 
-서버는 화면·입력·토큰을 로그나 대화 파일로 저장하지 않습니다. 마이크 데이터는 기기에서 버립니다. 화면 전체와 알림, 컨트롤 이름, 입력은 CLI 및 해당 모델의 처리·보존 정책에 따라 기록될 수 있습니다. 기존 빈 화면 차단과 전경 검사를 유지하지만 화면 내용을 분류하지 않습니다. 비밀번호·인증번호·결제·개인정보 화면을 열기 **전에** 공유를 중지합니다.
+1. Ask the agent to call `listen` and show the six-digit code. Only one
+   controller can listen. Start a call on the phone within 90 seconds,
+   share the screen and go Home. Approve only if the codes match.
+2. Ask the agent to check `status`, get a `screen` and use `open` to launch
+   Calculator. Long-press the notification to approve. Try denying an
+   action and confirm nothing happens. Each action needs approval and
+   a fresh frame. Changing apps or waiting 30 seconds can invalidate it.
+3. Use `controls` with the frame ID to inspect up to 100 labels. For `tap`
+   and `swipe`, coordinates start at the top left and range from 0 up to
+   but excluding 1. Check the exact text in the client before approving
+   `type`. The phone shows only its length. Use one line up to 128 bytes.
+4. Stop sharing, end the call or use `stop`. Test locking the phone and
+   disconnecting SSH during approval. Sessions last at most ten minutes.
+   Heartbeat loss can take about five seconds to detect. Inputs already
+   sent to iOS cannot be recalled. Never retry an uncertain action blindly.
+
+Treat screen content as untrusted. The client and model may retain screenshots,
+notifications, labels and text. Stop sharing before viewing passwords, codes,
+payment details or personal data. The bridge does not classify sensitive content.
