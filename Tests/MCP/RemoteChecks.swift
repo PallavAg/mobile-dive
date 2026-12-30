@@ -6,6 +6,7 @@
 
 extension RemoteCall {
     static func check() async throws {
+        precondition(RemoteCall.lifetime == 10800 && RemoteCall.idleLimit == 1800)
         let call = RemoteCall(sessionConsent: false)
         let media = PhoneCapture()
         let context = CGContext(data: nil, width: 300, height: 600, bitsPerComponent: 8,
@@ -17,7 +18,7 @@ extension RemoteCall {
         call.capture = media
         call.socket = NWConnection(host: "127.0.0.1", port: 47951, using: .tcp)
         call.ping = call.now
-        call.expiry = call.now + 600
+        call.expiry = call.now + RemoteCall.lifetime
         call.clear = { true }
         call.valid = { true }
         call.foregroundMatches = { true }
@@ -139,7 +140,7 @@ extension RemoteCall {
         once.capture = media
         once.socket = NWConnection(host: "127.0.0.1", port: 47951, using: .tcp)
         once.ping = once.now
-        once.expiry = once.now + 600
+        once.expiry = once.now + RemoteCall.lifetime
         once.clear = { true }
         once.valid = { true }
         once.foregroundMatches = { true }

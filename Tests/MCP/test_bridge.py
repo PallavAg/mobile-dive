@@ -77,6 +77,39 @@ class BridgeTests(unittest.TestCase):
             self.wait("connected")
         return phone
 
+    def test_public_provision(self):
+        for host in ("0.0.0.0", "127.0.0.1", "10.0.0.1", "224.0.0.1", "169.254.1.1"):
+            with self.assertRaises(ValueError):
+                bridge.public_host(host)
+        with self.assertRaises(ValueError):
+            bridge.local("1.1.1.1")
+        with patch.object(subprocess, "run") as ssh:
+            ssh.return_value.stdout = "a" * 64
+            phone = json.loads(provision.provision(self.root, "1.1.1.1", "test", "/srv/dive"))
+            self.assertTrue(phone["internet"])
+            self.assertNotIn(phone["token"], str(ssh.call_args))
+            self.assertEqual(ssh.call_args.kwargs["input"],
+                             bridge.hashlib.sha256(phone["token"].encode()).hexdigest())
+
+    def test_public_probe(self):
+        path = self.root / "server.json"
+        original = path.read_text()
+        self.addCleanup(path.write_text, original)
+        path.write_text(json.dumps(dict(json.loads(original), internet=True)))
+        self.enterContext(patch.object(bridge, "public_host", return_value="127.0.0.1"))
+        bad = self.phone("wrong")
+        self.assertIsNone(bad.read())
+        good = Phone(self.root, self.token)
+        self.addCleanup(good.close)
+        self.assertEqual(good.read()["code"], self.server.link.code)
+        good.send(approved=True)
+        self.wait("connected")
+
+    def test_idle_expiry(self):
+        self.enterContext(patch.object(bridge, "IDLE_SECONDS", 0.25))
+        self.phone()
+        self.wait("closed")
+
     def test_auth(self):
         self.phone("wrong")
         self.wait("closed")

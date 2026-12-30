@@ -288,7 +288,12 @@ import AVFAudio
         ask=nil;stranger=nil;stuck=false;spoken=0;rejoins=0;lastApp=nil;outside=0
         launched=now;started=0;lastContext=0;arriving=0;tapped=0;lastAudit=0;revision=0;pid=0
         audit("opening")
-        app.isIdleTimerDisabled=test // Auto-Lock would end a download or check.
+        // The foreground app can defer idle sleep, never override a lock.
+#if DEBUG && DIVE_MCP
+        app.isIdleTimerDisabled = test || RemoteCall.selected
+#else
+        app.isIdleTimerDisabled = test
+#endif
         watchdog=Task{[weak self] in
             while !Task.isCancelled {
                 do{try await Task.sleep(for:.milliseconds(180))}catch{return}
@@ -992,7 +997,12 @@ import AVFAudio
     /// ends without its app, is told once a minute that the call goes on.
     private func forgotten()->Bool {
         if ask != nil || voice.talking {askedAt=now}
-        if QuietLimit.over(now-max(askedAt,session?.busyAt ?? 0),sound:level>0.2) {return true}
+        let quiet = now - max(askedAt, session?.busyAt ?? 0)
+        var expired = QuietLimit.over(quiet, sound: level > 0.2)
+#if DEBUG && DIVE_MCP
+        if session is RemoteCall { expired = quiet >= RemoteCall.idleLimit }
+#endif
+        if expired { return true }
         if now-renewedAt>=60 {
             renewedAt=now
             // Long calls can outlive the control's cached phase.

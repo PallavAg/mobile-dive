@@ -15,6 +15,7 @@ private final class DiscardAudio: VoiceInput {
 
 private struct RemotePeer: Decodable {
     let host, pin, token: String
+    let internet: Bool?
 
     // Import once from the development container. Caches is excluded from backup.
     static func load() throws -> Self {
@@ -47,8 +48,10 @@ private struct RemotePeer: Decodable {
     func connection() throws -> NWConnection {
         guard let address = IPv4Address(host), token.utf8.count == 64 else { throw CancellationError() }
         let bytes = Array(address.rawValue)
-        guard bytes[0] == 10 || (bytes[0] == 172 && (16...31).contains(bytes[1])) ||
-                (bytes[0] == 192 && bytes[1] == 168) else { throw CancellationError() }
+        let lan = bytes[0] == 10 || (bytes[0] == 172 && (16...31).contains(bytes[1])) ||
+                (bytes[0] == 192 && bytes[1] == 168)
+        guard lan || (internet == true && bytes[0] > 0 && bytes[0] < 224 && bytes[0] != 127 &&
+                      !(bytes[0] == 169 && bytes[1] == 254)) else { throw CancellationError() }
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
         sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { [pin, host] _, trust, complete in
@@ -65,13 +68,29 @@ private struct RemotePeer: Decodable {
             complete(SecTrustEvaluateWithError(value, nil))
         }, .global())
         let parameters = NWParameters(tls: tls)
-        parameters.requiredInterfaceType = .wifi
+        if internet != true { parameters.requiredInterfaceType = .wifi }
         return NWConnection(host: .ipv4(address), port: 47951, using: parameters)
     }
 }
 
 @MainActor final class RemoteCall: PhoneCall {
-    static var selected: Bool { ProcessInfo.processInfo.arguments.contains("-privateMCP") }
+    static let lifetime: TimeInterval = 3 * 60 * 60
+    static let idleLimit: TimeInterval = 30 * 60
+    // Dedicated debug builds can be started from the phone without Xcode.
+    static var selected: Bool {
+#if DIVE_MCP_STANDALONE
+        true
+#else
+        ProcessInfo.processInfo.arguments.contains("-privateMCP")
+#endif
+    }
+    static var sessionDefault: Bool {
+#if DIVE_MCP_SESSION
+        true
+#else
+        ProcessInfo.processInfo.arguments.contains("-sessionMCP")
+#endif
+    }
     let voice: any VoiceInput = DiscardAudio()
     let mayRejoin = false
     let counters = [String: Int]()
@@ -98,8 +117,8 @@ private struct RemotePeer: Decodable {
     private var ping = 0.0, expiry = 0.0
     // Selected locally at launch. No network message can change this policy.
     private let sessionConsent: Bool
-    init(sessionConsent: Bool = ProcessInfo.processInfo.arguments.contains("-sessionMCP")) {
-        self.sessionConsent = sessionConsent
+    init(sessionConsent: Bool? = nil) {
+        self.sessionConsent = sessionConsent ?? Self.sessionDefault
     }
     private var approved = false
     private var sequence = 0
@@ -138,7 +157,7 @@ private struct RemotePeer: Decodable {
         try Task.checkCancellation()
         socket = link
         ping = now
-        expiry = now + 600
+        expiry = now + Self.lifetime
         link.start(queue: .global())
         send(["token": peer.token])
         receive()
@@ -204,8 +223,8 @@ private struct RemotePeer: Decodable {
             else { end(); return }
             work = Task {
                 let scope = sessionConsent
-                    ? "Allow screen sharing, taps, swipes, typing and app launches without further prompts for up to 10 minutes? Stop sharing to end."
-                    : "Share screen and controls for up to 10 minutes? Match the code on your computer."
+                    ? "Allow screen sharing, taps, swipes, typing and app launches without further prompts for up to 3 hours? Stop sharing to end."
+                    : "Share screen and controls for up to 3 hours? Match the code on your computer."
                 guard await consent("MCP \(code) · " + scope) else { end(); return }
                 approved = true
                 work = nil
