@@ -6,13 +6,13 @@ import re
 import shlex
 import sys
 import secrets
-import ssl
 import subprocess
 import argparse
 import tempfile
 from pathlib import Path
 
 from bridge import ROOT, local, public_host
+from renew import key_pin
 
 
 def identity(root, host, verifier, internet):
@@ -39,10 +39,11 @@ keyUsage=critical,digitalSignature,keyEncipherment
                     "-sha256", "-days", "30", "-config", config,
                     "-keyout", root / "key.pem", "-out", cert],
                    stderr=subprocess.DEVNULL, check=True)
-    der = ssl.PEM_cert_to_DER_cert(cert.read_text())
+    pin = key_pin(cert)
+    (root / "renew.pin").write_text(pin)
     settings = dict(host=host, verifier=verifier, internet=internet)
     (root / "server.json").write_text(json.dumps(settings))
-    return hashlib.sha256(der).hexdigest()
+    return pin
 
 
 def provision(root, host, vps=None, remote_dir=None):
@@ -58,7 +59,7 @@ def provision(root, host, vps=None, remote_dir=None):
                                  "StrictHostKeyChecking=yes", "--", vps, command],
                                 input=verifier, stdout=subprocess.PIPE, text=True, check=True)
         pin = result.stdout.strip()
-        if not re.fullmatch("[0-9a-f]{64}", pin):
+        if not re.fullmatch("rsa256:[0-9a-f]{64}", pin):
             raise ValueError("Invalid server pin")
     else:
         host = local(host)

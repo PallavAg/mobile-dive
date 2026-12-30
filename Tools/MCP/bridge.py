@@ -83,7 +83,6 @@ class Link:
         self.verifier = settings["verifier"]
         self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-        self.ctx.load_cert_chain(root / "cert.pem", root / "key.pem")
         self.code = f"{secrets.randbelow(1000000):06d}"
         self.lock = threading.Lock()
         self.requests = queue.Queue()
@@ -92,9 +91,10 @@ class Link:
         self.seq = 0
         self.frame = None
         # The listener closes after accept. Keep exclusive ownership until stop.
-        self.lease = (root / "cert.pem").open("rb")
+        self.lease = (root / "server.json").open("rb")
         try:
             fcntl.flock(self.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.ctx.load_cert_chain(root / "cert.pem", root / "key.pem")
             self.internet = settings.get("internet") is True
             address = (public_host if self.internet else local)(settings["host"])
             self.sock = socket.create_server((address, PORT), backlog=4)

@@ -27,7 +27,7 @@ bash Tests/MCP/swift.sh --run
 python3 -B Tools/MCP/provision.py "$MAC_LAN_IP" --device "$DEVICE" --bundle "$APP_ID"
 ```
 
-Mac의 개인 디렉터리 `~/.mobile-dive`에 30일 인증서·개인 키와 기기 토큰의 SHA-256 검증값을 생성합니다. 앱에는 서버 주소·인증서 지문·임의 토큰이 임시 전달됩니다. 첫 원격 통화 때 앱이 캐시 파일을 지우고 잠금 해제 중에만 읽을 수 있는 이 기기의 Keychain으로 옮깁니다. 전송 후 곧바로 통화를 시작합니다. 기존 디렉터리는 덮어쓰지 않습니다. 전송 실패, 만료, 주소 변경, 분실 시 모든 서버를 중지하고 기존 디렉터리를 안전하게 격리한 뒤 새로 발급합니다. 개인 키나 설정 파일을 저장소·VPS·대화에 복사하지 않습니다.
+Mac의 개인 디렉터리 `~/.mobile-dive`에 30일 인증서·개인 키와 기기 토큰의 SHA-256 검증값을 생성합니다. 앱에는 서버 주소·공개 키 지문·임의 토큰이 임시 전달됩니다. 첫 원격 통화 때 앱이 캐시 파일을 지우고 잠금 해제 중에만 읽을 수 있는 이 기기의 Keychain으로 옮깁니다. 전송 후 곧바로 통화를 시작합니다. 기존 디렉터리는 덮어쓰지 않습니다. 전송 실패, 만료, 주소 변경, 분실 시 모든 서버를 중지하고 기존 디렉터리를 안전하게 격리한 뒤 새로 발급합니다. 개인 키나 설정 파일을 저장소·VPS·대화에 복사하지 않습니다.
 
 ## 외부 Wi-Fi와 셀룰러에서 개인 VPS로 직접 연결
 
@@ -37,7 +37,7 @@ LAN 설정 3~4단계 대신 본인만 관리하는 Linux VPS를 준비합니다.
 
 ```sh
 ssh -T -o StrictHostKeyChecking=yes dive-vps 'mkdir -p -m 700 ~/.local/share/mobile-dive'
-scp -o StrictHostKeyChecking=yes Tools/MCP/bridge.py Tools/MCP/provision.py dive-vps:.local/share/mobile-dive/
+scp -o StrictHostKeyChecking=yes Tools/MCP/bridge.py Tools/MCP/provision.py Tools/MCP/renew.py dive-vps:.local/share/mobile-dive/
 python3 -B Tools/MCP/provision.py "$VPS_IP" --vps dive-vps \
   --remote-dir /home/me/.local/share/mobile-dive --device "$DEVICE" --bundle "$APP_ID"
 # On the VPS
@@ -46,7 +46,7 @@ codex mcp add mobile-dive -- /usr/bin/python3 -B /home/me/.local/share/mobile-di
 
 Claude Code와 Antigravity도 아래 등록 예시에서 실행 파일과 인자를 위 VPS용으로 교체합니다. 다른 컴퓨터에서는 실행 파일 앞에 `ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes dive-vps`를 붙입니다. VPS에서 직접 실행하면 초기 설정 이후 Mac을 꺼도 됩니다.
 
-서버마다 아이폰 한 대만 사용합니다. 서버에서 개인 키를 생성하고 SSH로 토큰 검증값과 인증서 지문을 교환합니다. 곧바로 통화를 시작해 설정을 가져옵니다. 30일 후에는 VPS에서 위와 같이 재발급합니다. VPS 계정에 접근할 수 있는 사람은 세션에 접근할 수 있습니다. 필요한 때만 대기하고 가능한 경우 접속 IP를 제한합니다. 외부 접속 시도로 연결이 지연될 수 있습니다. 네트워크가 바뀌면 새 통화와 승인이 필요할 수 있습니다. 직접 잠금을 해제한 후 시작합니다. 앱이 앞에 있는 동안 자동 잠금을 미루지만 다른 앱을 열면 잠길 수 있습니다.
+서버마다 아이폰 한 대만 사용합니다. 서버에서 개인 키를 생성하고 SSH로 토큰 검증값과 공개 키 지문을 교환합니다. 곧바로 통화를 시작해 설정을 가져옵니다. 아래 자동 갱신을 설정합니다. VPS 계정에 접근할 수 있는 사람은 세션에 접근할 수 있습니다. 필요한 때만 대기하고 가능한 경우 접속 IP를 제한합니다. 외부 접속 시도로 연결이 지연될 수 있습니다. 네트워크가 바뀌면 새 통화와 승인이 필요할 수 있습니다. 직접 잠금을 해제한 후 시작합니다. 앱이 앞에 있는 동안 자동 잠금을 미루지만 다른 앱을 열면 잠길 수 있습니다.
 
 ## LAN에서 세 CLI 등록 예시
 
@@ -77,3 +77,18 @@ xcrun devicectl device process launch --device "$DEVICE" "$APP_ID" -- -privateMC
 ```
 
 이 권한은 특정 앱에 한정되지 않습니다. 잠금, 공유 중지, 연결 종료 또는 세션 만료 후에는 다시 승인해야 합니다. 결제나 개인정보 화면에 들어가기 전에 공유를 중지합니다. MCP 클라이언트가 원격으로 이 옵션을 변경할 수 없습니다.
+
+## TLS 자동 갱신
+
+새로 등록하면 RSA 공개 키 지문을 사용합니다. 기존 설치는 먼저 앱을 업데이트하고 기존 인증서를 openssl x509 -outform DER로 변환해 앱 컨테이너의 Library/Caches/previous-cert.der에 복사합니다. 통화를 시작하면 기존 지문과 일치하는 경우에만 전환됩니다. 갱신 후 연결에 성공할 때까지 기존 인증서를 보관하세요.
+
+VPS의 renew.py 옆에 mobile-dive-renew 서비스와 타이머 파일을 복사하고 해당 폴더에서 실행합니다. 새로 등록했다면 첫 줄은 건너뜁니다. 매일 확인하고 만료까지 7일 이하면 30일 인증서로 교체합니다. 연결 중이면 다음 실행으로 미룹니다. 로그아웃 후에도 사용자 서비스가 실행되도록 설정하세요. 키 유출이나 주소 변경 시 다시 등록하세요. Apple 개발 프로파일은 별개입니다.
+
+```sh
+python3 -B -c "from renew import ROOT,key_pin; (ROOT/'renew.pin').open('x').write(key_pin(ROOT/'cert.pem'))"
+mkdir -p ~/.config/systemd/user
+install -m 644 mobile-dive-renew.service mobile-dive-renew.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now mobile-dive-renew.timer
+systemctl --user start mobile-dive-renew.service
+```

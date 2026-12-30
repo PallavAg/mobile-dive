@@ -60,7 +60,7 @@ Run the first three commands from your paired Mac. Use a fresh directory.
 
 ```sh
 ssh -T -o StrictHostKeyChecking=yes dive-vps 'mkdir -p -m 700 ~/.local/share/mobile-dive'
-scp -o StrictHostKeyChecking=yes Tools/MCP/bridge.py Tools/MCP/provision.py dive-vps:.local/share/mobile-dive/
+scp -o StrictHostKeyChecking=yes Tools/MCP/bridge.py Tools/MCP/provision.py Tools/MCP/renew.py dive-vps:.local/share/mobile-dive/
 python3 -B Tools/MCP/provision.py "$VPS_IP" --vps dive-vps \
   --remote-dir /home/me/.local/share/mobile-dive --device "$DEVICE" --bundle "$APP_ID"
 # On the VPS
@@ -76,8 +76,8 @@ needs no Mac after provisioning. No port forwarding to the Mac is required.
 Use one phone per server. Only listen on demand. Anyone controlling the VPS
 account can access the session. Restrict ingress when possible. Probes may
 delay connection. The server creates its own key and receives only a token
-digest during setup. The Mac gets the certificate pin over SSH. Start a call
-promptly to import credentials. Rotate after 30 days as above on the VPS.
+digest during setup. The Mac gets the public key pin over SSH. Start a call
+promptly to import credentials. Enable renewal below.
 A network change may require a new call and approval. Unlock locally first.
 Idle sleep is deferred while the app is foregrounded. Other apps may auto-lock.
 
@@ -139,3 +139,18 @@ open apps, tap, swipe and type across apps without further prompts for up to
 three hours. Stop sharing before sensitive actions. Lock, disconnect, expiry
 or ending the call requires a new approval. The remote client cannot select
 this option. An ordinary cold launch from the app icon omits these flags.
+
+## Automatic TLS renewal
+
+New pairings pin the RSA public key. Existing users must first install the updated app and copy the original certificate (openssl x509 -outform DER) to Library/Caches/previous-cert.der in the app container. Start a call to migrate the matching original fingerprint before replacing the certificate. Keep a backup of that certificate until a renewed call succeeds.
+
+Copy both mobile-dive-renew unit files alongside renew.py on the VPS. From that directory run the following. Skip the first line for new pairings. The user timer checks daily and replaces a 30-day certificate with seven days remaining. Busy sessions defer renewal. Enable user lingering for unattended use. Reprovision for a compromised key or changed address. Apple profiles are separate.
+
+```sh
+python3 -B -c "from renew import ROOT,key_pin; (ROOT/'renew.pin').open('x').write(key_pin(ROOT/'cert.pem'))"
+mkdir -p ~/.config/systemd/user
+install -m 644 mobile-dive-renew.service mobile-dive-renew.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now mobile-dive-renew.timer
+systemctl --user start mobile-dive-renew.service
+```

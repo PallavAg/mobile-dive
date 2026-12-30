@@ -16,6 +16,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Tools/MCP"))
 import bridge
 import provision
+import renew
 
 
 class Phone:
@@ -84,7 +85,7 @@ class BridgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bridge.local("1.1.1.1")
         with patch.object(subprocess, "run") as ssh:
-            ssh.return_value.stdout = "a" * 64
+            ssh.return_value.stdout = "rsa256:" + "a" * 64
             phone = json.loads(provision.provision(self.root, "1.1.1.1", "test", "/srv/dive"))
             self.assertTrue(phone["internet"])
             self.assertNotIn(phone["token"], str(ssh.call_args))
@@ -121,6 +122,35 @@ class BridgeTests(unittest.TestCase):
         self.enterContext(patch.object(bridge, "IDLE_SECONDS", 0.25))
         self.phone()
         self.wait("closed")
+
+    def test_renewal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "identity"
+            phone = json.loads(provision.provision(root, "127.0.0.1"))
+            cert = root / "cert.pem"
+            before = cert.read_bytes()
+            self.assertEqual(renew.renew(root), "current")
+            self.assertEqual(before, cert.read_bytes())
+            with patch.object(renew, "WINDOW", 31 * 86400):
+                self.assertEqual(renew.renew(root), "renewed")
+            self.assertNotEqual(before, cert.read_bytes())
+            self.assertEqual(renew.key_pin(cert), phone["pin"])
+            self.assertEqual(renew.renew(root), "current")
+            after = cert.read_bytes()
+            config = root / "openssl.cnf"
+            config.write_text(config.read_text().replace("127.0.0.1", "127.0.0.2"))
+            with self.assertRaises(subprocess.CalledProcessError):
+                renew.renew(root, force=True)
+            self.assertEqual(after, cert.read_bytes())
+            (root / "renew.pin").write_text("wrong")
+            with self.assertRaises(ValueError):
+                renew.renew(root, force=True)
+            self.assertEqual(after, cert.read_bytes())
+
+    def test_renewal_busy(self):
+        self.phone()
+        with self.assertRaises(BlockingIOError):
+            renew.renew(self.root, force=True)
 
     def test_auth(self):
         self.phone("wrong")

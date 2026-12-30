@@ -13,7 +13,23 @@ private final class DiscardAudio: VoiceInput {
     func pushPCM(_ pcm: Data) { lock.withLock { count &+= 1 } }
 }
 
-private struct RemotePeer: Decodable {
+private struct RemotePeer: Codable {
+    static func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    // SecKey exports RSA public keys in PKCS#1 DER form.
+    static func keyPin(_ certificate: SecCertificate) -> String? {
+        guard let key = SecCertificateCopyKey(certificate),
+              let bytes = SecKeyCopyExternalRepresentation(key, nil) else { return nil }
+        return "rsa256:" + digest(bytes as Data)
+    }
+
+    static func matches(_ certificate: SecCertificate, pin: String) -> Bool {
+        if pin.hasPrefix("rsa256:") { return keyPin(certificate) == pin }
+        return digest(SecCertificateCopyData(certificate) as Data) == pin
+    }
+
     let host, pin, token: String
     let internet: Bool?
 
@@ -42,7 +58,19 @@ private struct RemotePeer: Decodable {
         query[kSecReturnData as String] = true
         guard SecItemCopyMatching(query as CFDictionary, &value) == errSecSuccess,
               let data = value as? Data else { throw CancellationError() }
-        return try JSONDecoder().decode(Self.self, from: data)
+        let saved = try JSONDecoder().decode(Self.self, from: data)
+        // Upgrade only from the exact certificate already trusted by this phone.
+        let original = URL.cachesDirectory.appending(path: "previous-cert.der")
+        guard !saved.pin.hasPrefix("rsa256:"), let der = try? Data(contentsOf: original),
+              digest(der) == saved.pin, let cert = SecCertificateCreateWithData(nil, der as CFData),
+              let updated = keyPin(cert) else { return saved }
+        let peer = Self(host: saved.host, pin: updated, token: saved.token, internet: saved.internet)
+        let fields = [kSecValueData as String: try JSONEncoder().encode(peer)]
+        guard SecItemUpdate(key as CFDictionary, fields as CFDictionary) == errSecSuccess else {
+            throw CancellationError()
+        }
+        try? FileManager.default.removeItem(at: original)
+        return peer
     }
 
     func connection() throws -> NWConnection {
@@ -58,8 +86,7 @@ private struct RemotePeer: Decodable {
             let value = sec_trust_copy_ref(trust).takeRetainedValue()
             guard let chain = SecTrustCopyCertificateChain(value) as? [SecCertificate],
                   let leaf = chain.first,
-                  SHA256.hash(data: SecCertificateCopyData(leaf) as Data)
-                    .map({ String(format: "%02x", $0) }).joined() == pin,
+                  Self.matches(leaf, pin: pin),
                   SecTrustSetPolicies(value, SecPolicyCreateSSL(true, host as CFString)) == errSecSuccess,
                   SecTrustSetAnchorCertificates(value, [leaf] as CFArray) == errSecSuccess,
                   SecTrustSetAnchorCertificatesOnly(value, true) == errSecSuccess else {

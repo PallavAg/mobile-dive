@@ -1,0 +1,8 @@
+[Unit]
+Description=Renew the Mobile Dive bridge TLS certificate
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B %h/.local/share/mobile-dive/renew.py
+UMask=0077
+NoNewPrivileges=yes
