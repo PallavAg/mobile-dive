@@ -871,7 +871,7 @@ import AVFAudio
               let capture,capture.latestFrame != nil,now-capture.lastAudioAt<2 else {return false}
         return true
     }
-    private func adopt(_ front:FlightScene,since start:Double,force:Bool=false) {
+    private func adopt(_ front:FlightScene,since start:Double,force:Bool=false,notificationHost:Bool=false) {
         guard let top=front.pid,top>0 else {return}
         lastContext=now
         // Still the stale answer after an app was opened. Say so in the report.
@@ -879,12 +879,19 @@ import AVFAudio
         guard top != pid || force else {return}
         let own=ProcessInfo.processInfo.processIdentifier
         if top != own,pid != own,now>=arriving {lastApp=nil}
+        let oldPID = pid
         pid=top
         if top != own,!stuck {outside=top}
         tell(top)
         // The switch that asked for this app already began a new view.
         guard force || now>=arriving else {return}
         revision &+= 1;changed=start
+#if DEBUG && DIVE_MCP
+        if !force, let remote = session as? RemoteCall {
+            remote.foregroundChanged(from: oldPID, to: top, notificationHost: notificationHost)
+            return
+        }
+#endif
         session?.changeView(revision,after:start)
     }
     private func supervise(_ id:UUID) {
@@ -925,7 +932,16 @@ import AVFAudio
                         self.notices.recovered()
                     }
                     self.recovery.restored()
-                    self.adopt(front,since:previous,force:resumed)
+                    var notificationHost = false
+#if DEBUG && DIVE_MCP
+                    if !resumed, let top = front.pid, top != self.pid,
+                       let remote = self.session as? RemoteCall, remote.awaitingActionConsent {
+                        notificationHost = await driver.isSpringBoard(top)
+                        guard self.ticket == id, self.session === remote,
+                              self.driver === driver, self.phase == .live else { return }
+                    }
+#endif
+                    self.adopt(front,since:previous,force:resumed,notificationHost:notificationHost)
                 }
             }
         }

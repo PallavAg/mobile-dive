@@ -136,6 +136,16 @@ pub unsafe extern "C" fn flight_resolve_application(names:*mut FlightNames, devi
     });
     found.map(c_string).unwrap_or(std::ptr::null_mut())
 }
+/// Recognize the system notification host by executable, never by app label.
+/// # Safety
+/// The device must remain live for the lookup.
+#[no_mangle]
+pub unsafe extern "C" fn flight_is_springboard(device: *mut RRDevice, pid: i32) -> bool {
+    let Some(link) = (unsafe { device.as_ref() }) else { return false };
+    pid > 0 && program(link, pid as u32)
+        .is_some_and(|path| place(&[], &path) == Some(Place::Home))
+}
+
 /// The label of the app that `pid` belongs to, for the owner's own report when
 /// the AI runs on this phone. Null when it can't tell.
 /// # Safety

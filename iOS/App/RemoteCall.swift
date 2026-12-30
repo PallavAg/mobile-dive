@@ -239,7 +239,26 @@ private struct RemotePeer: Decodable {
     private var issuing: Snapshot?
     private var boundary = 0.0
     func changeView(_ revision: UInt64, after time: Double) { fence(); boundary = time }
-    func fence() { shown = nil; issuing = nil }
+    private var coveredPID: Int32?
+    var awaitingActionConsent: Bool { issuing != nil && question != nil && coveredPID == nil }
+    func fence() { shown = nil; issuing = nil; coveredPID = nil }
+
+    // Long-pressing Allow can put SpringBoard in front of the target. Never
+    // deliver there. Only resume the same request after the original process
+    // returns and a newer capture passes both pixel checks.
+    func foregroundChanged(from old: Int32, to next: Int32, notificationHost: Bool) {
+        shown = nil
+        boundary = now
+        guard issuing != nil, old > 0, next > 0, old != next else { fence(); return }
+        if let original = coveredPID {
+            guard next == original else { fence(); return }
+            coveredPID = nil
+        } else if notificationHost {
+            coveredPID = old
+        } else {
+            fence()
+        }
+    }
 
     private var picture: CGImage? {
         guard ready, let capture, capture.lastFrameAt > boundary,
@@ -259,7 +278,7 @@ private struct RemotePeer: Decodable {
 
     /// Called again inside FlightLive after name resolution and typing delays.
     func canIssue(_ action: Gesture) -> Bool {
-        guard let issuing else { return false }
+        guard coveredPID == nil, let issuing else { return false }
         return matches(issuing, action)
     }
 
@@ -284,7 +303,7 @@ private struct RemotePeer: Decodable {
         shown = nil
         guard let action = msg.gesture, FlightPolicy.supports(action), matches(frame, action) else { return denied }
         issuing = frame
-        defer { issuing = nil }
+        defer { issuing = nil; coveredPID = nil }
         let prompt: String
         switch action {
         case let .tap(x, y): prompt = "Tap at \(Int(x*100))%, \(Int(y*100))%?"
@@ -298,7 +317,7 @@ private struct RemotePeer: Decodable {
         let limit = now + 3
         while alive, issuing != nil, now < limit {
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return denied }
-            if canIssue(action) { break }
+            if canIssue(action), await foregroundMatches?() == true, canIssue(action) { break }
         }
         guard canIssue(action), await foregroundMatches?() == true, canIssue(action),
               let perform else { return denied }

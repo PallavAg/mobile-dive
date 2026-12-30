@@ -54,6 +54,44 @@ extension RemoteCall {
         call.onAsk = { ask in call.answer(ask.id, true); call.fence(); return true }
         _ = await call.execute(await tap())
         precondition(count == 1)
+        // The notification can temporarily own the foreground. No touch is
+        // valid during the overlay or with a capture from before its dismissal.
+        call.onAsk = { ask in
+            precondition(call.awaitingActionConsent)
+            call.foregroundChanged(from: 10, to: 20, notificationHost: true)
+            precondition(!call.canIssue(.tap(0.3, 0.5)))
+            call.answer(ask.id, true)
+            call.foregroundChanged(from: 20, to: 10, notificationHost: false)
+            precondition(!call.canIssue(.tap(0.3, 0.5)))
+            media.lastFrameAt = call.now + 0.001
+            return true
+        }
+        let overlay = await tap()
+        _ = await call.execute(overlay)
+        _ = await call.execute(overlay)
+        precondition(count == 2)
+        for otherApp in [false, true] {
+            call.onAsk = { ask in
+                call.foregroundChanged(from: 10, to: 20, notificationHost: !otherApp)
+                call.foregroundChanged(from: 20, to: otherApp ? 10 : 30, notificationHost: false)
+                media.lastFrameAt = call.now + 0.001
+                call.answer(ask.id, true)
+                return true
+            }
+            _ = await call.execute(await tap())
+            precondition(count == 2)
+        }
+        call.onAsk = { ask in
+            call.foregroundChanged(from: 10, to: 20, notificationHost: true)
+            call.foregroundChanged(from: 20, to: 10, notificationHost: false)
+            context.fill(CGRect(x: 250, y: 0, width: 30, height: 600))
+            media.latestFrame = context.makeImage()
+            media.lastFrameAt = call.now + 0.001
+            call.answer(ask.id, true)
+            return true
+        }
+        _ = await call.execute(await tap())
+        precondition(count == 2)
         UIApplication.shared.isProtectedDataAvailable = false
         precondition(!call.alive && call.picture == nil)
         UIApplication.shared.isProtectedDataAvailable = true
