@@ -1,7 +1,5 @@
 # Controlling a debug iPhone from an MCP client
 
-[한국어 안내](README.ko.md)
-
 For LAN mode, run the stdio bridge on a Mac on the same trusted LAN as the iPhone. A coding
 agent on that Mac can use it directly. A remote agent can run the same process
 over SSH to the Mac. The phone connects to the Mac's private IPv4 address
