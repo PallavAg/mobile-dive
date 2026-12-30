@@ -105,6 +105,18 @@ class BridgeTests(unittest.TestCase):
         good.send(approved=True)
         self.wait("connected")
 
+    def test_session_expiry(self):
+        self.assertEqual((bridge.LISTEN_SECONDS, bridge.IDLE_SECONDS, bridge.SESSION_SECONDS),
+                         (600, 1800, 10800))
+        self.enterContext(patch.object(bridge, "SESSION_SECONDS", 0.3))
+        self.phone()
+        self.wait("closed")
+
+    def test_listen_expiry(self):
+        self.enterContext(patch.object(bridge, "LISTEN_SECONDS", 0.2))
+        self.assertFalse(self.server.tool("listen", {})["isError"])
+        self.wait("closed")
+
     def test_idle_expiry(self):
         self.enterContext(patch.object(bridge, "IDLE_SECONDS", 0.25))
         self.phone()
