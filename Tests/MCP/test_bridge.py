@@ -99,6 +99,24 @@ class BridgeTests(unittest.TestCase):
         thread.join()
         self.wait("closed")
 
+    def test_fixed_failure_reasons(self):
+        phone = self.phone()
+        def device():
+            for reason in ("app_unavailable", "view_invalidated", "screen_changed", "not_approved", "target_changed",
+                           "delivery_unconfirmed", "untrusted device text"):
+                request = phone.read()
+                phone.send(seq=request["seq"], ok=False, reason=reason)
+
+        worker = threading.Thread(target=device, daemon=True)
+        worker.start()
+        for expected in ("app_unavailable", "view_invalidated", "screen_changed", "not_approved", "target_changed",
+                         "delivery_unconfirmed", "denied_or_stale"):
+            response = self.server.tool("screen", {})
+            self.assertTrue(response["isError"])
+            self.assertEqual(response["content"][0]["text"], expected)
+        worker.join(2)
+        self.assertFalse(worker.is_alive())
+
     def test_frames(self):
         phone = self.phone()
         jpeg = base64.b64encode(b"\xff\xd8mock").decode()
@@ -114,7 +132,7 @@ class BridgeTests(unittest.TestCase):
         worker.start()
         call = self.server.tool
         for op, args in [("tap", dict(x=0, y=0.4)), ("swipe", dict(x=0.1, y=0.2, u=0.2, v=0.7)),
-                         ("type", dict(text="mock input")), ("open", dict(app="Calculator"))]:
+                         ("type", dict(text="mock input")), ("open", dict(app="계산기"))]:
             screen = call("screen", {})["content"]
             self.assertEqual(screen[1]["data"], jpeg)
             args["frame"] = screen[0]["text"].split()[1]
@@ -128,6 +146,7 @@ class BridgeTests(unittest.TestCase):
         self.assertTrue(call("open", dict(frame=expired, app="Clock"))["isError"])
         self.assertTrue(call("screen", {})["content"])
         worker.join(2)
+        self.assertEqual(next(m["app"] for m in seen if m["op"] == "open"), "계산기")
         self.assertEqual([m["seq"] for m in seen], list(range(1, 12)))
 
     def test_validation(self):

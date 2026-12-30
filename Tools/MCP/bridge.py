@@ -29,7 +29,7 @@ TOOLS = {
     "tap": ("Tap normalized coordinates from top left.", dict(frame=FRAME, **POINT)),
     "swipe": ("Drag from x,y to u,v in normalized coordinates.", dict(frame=FRAME, **POINT, u=COORD, v=COORD)),
     "type": ("Type plain text. Never enter secrets.", dict(frame=FRAME, text={"type": "string", "minLength": 1, "maxLength": 128})),
-    "open": ("Open an app by display name.", dict(frame=FRAME, app={"type": "string", "minLength": 1, "maxLength": 80})),
+    "open": ("Open by exact localized iPhone display name (e.g. 계산기 on Korean iOS). If app_unavailable, check the local name and get a fresh frame.", dict(frame=FRAME, app={"type": "string", "minLength": 1, "maxLength": 80})),
 }
 
 
@@ -190,6 +190,9 @@ class Link:
             if not reply or reply["seq"] != self.seq:
                 raise ValueError
             if reply.get("ok") is not True:
+                reason = reply.get("reason")
+                if reason in ("app_unavailable", "view_invalidated", "screen_changed", "not_approved", "target_changed", "delivery_unconfirmed"):
+                    return result(reason, True)
                 return result("denied_or_stale", True)
             if name == "screen":
                 jpeg = reply["jpeg"]

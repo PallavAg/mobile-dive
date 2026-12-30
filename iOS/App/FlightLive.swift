@@ -725,6 +725,14 @@ import AVFAudio
         service.onFrame={ [weak self] in if self?.ticket==id {self?.frames+=1} }
 #if DEBUG && DIVE_MCP
         if let remote=service as? RemoteCall {
+            remote.resolveLaunch = { [weak self] name in
+                guard let self, self.ready(id), let driver = self.driver else { return nil }
+                let source = self.pid
+                guard let target = await driver.resolve(name) else { return nil }
+                let home = await driver.isSpringBoard(source)
+                guard self.ready(id), self.driver === driver, self.pid == source else { return nil }
+                return (target, home)
+            }
             remote.controls={ [weak self] in await self?.driver?.controls() }
             remote.foregroundMatches={ [weak self] in
                 guard let self,self.ready(id),let driver=self.driver,
@@ -1035,7 +1043,10 @@ import AVFAudio
         if case let .open(name)=command {
             requested=await driver.resolve(name)
             try check(id)
-            guard requested != nil else {return refuse("no app has that name")}
+            guard let requested else {return refuse("no app has that name")}
+#if DEBUG && DIVE_MCP
+            if let remote = service as? RemoteCall, !remote.acceptsDestination(requested) { return false }
+#endif
         } else if case let .page(address)=command {requested=address.hasPrefix("https://") ? "com.apple.mobilesafari":"com.apple.Preferences"} else {requested=nil}
         if command.types,now<tapped+0.2 {
             // A web page takes a moment to focus the field that was tapped.

@@ -92,6 +92,36 @@ extension RemoteCall {
         }
         _ = await call.execute(await tap())
         precondition(count == 2)
+        // Changing Home pixels are immaterial to a named launch. A different
+        // destination, switched foreground, missing app or replay must fail.
+        call.resolveLaunch = { name in name == "Calculator" ? ("test.calc", true) : nil }
+        let request = Message(op: "open", frame: await tap().frame, app: "Calculator")
+        call.perform = { step in
+            precondition(call.canIssue(step) && call.acceptsDestination("test.calc"))
+            precondition(!call.acceptsDestination("test.other"))
+            count += 1
+            return true
+        }
+        call.onAsk = { ask in
+            context.fill(CGRect(x: 280, y: 300, width: 16, height: 20))
+            media.latestFrame = context.makeImage()
+            media.lastFrameAt = call.now
+            call.answer(ask.id, true)
+            return true
+        }
+        let opened = await call.execute(request)
+        precondition(opened["ok"] as? Bool == true && count == 3)
+        _ = await call.execute(request)
+        precondition(count == 3)
+        let missing = await call.execute(Message(op: "open", frame: await tap().frame, app: "Unknown"))
+        precondition(missing["reason"] as? String == "app_unavailable")
+        call.onAsk = { ask in
+            call.foregroundChanged(from: 20, to: 30, notificationHost: false)
+            call.answer(ask.id, true)
+            return true
+        }
+        _ = await call.execute(Message(op: "open", frame: await tap().frame, app: "Calculator"))
+        precondition(count == 3 && !call.acceptsDestination("test.calc"))
         UIApplication.shared.isProtectedDataAvailable = false
         precondition(!call.alive && call.picture == nil)
         UIApplication.shared.isProtectedDataAvailable = true

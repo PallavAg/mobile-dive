@@ -265,10 +265,22 @@ private struct RemotePeer: Decodable {
               let image = capture.latestFrame, ScreenFrame.hasContrast(image) else { return nil }
         return image
     }
+    // Bind a named launch to the installed app, never to an icon position.
+    // Only a verified SpringBoard source can have a changing wallpaper or
+    // widgets. The frame ID, age, dimensions, visibility and PID still apply.
+    typealias Launch = (id: String, home: Bool)
+    var resolveLaunch: ((String) async -> Launch?)?
+    private var launch: Launch?
+
+    func acceptsDestination(_ identifier: String) -> Bool {
+        issuing != nil && launch?.id == identifier
+    }
+
     private func matches(_ snapshot: Snapshot, _ gesture: Gesture? = nil) -> Bool {
         guard now - snapshot.time < 30, let image = picture,
-              image.width == snapshot.image.width, image.height == snapshot.image.height,
-              !ScreenPatch.differs(snapshot.outline, ScreenPatch.outline(image)) else { return false }
+              image.width == snapshot.image.width, image.height == snapshot.image.height else { return false }
+        if case .open = gesture, launch?.home == true { return true }
+        guard !ScreenPatch.differs(snapshot.outline, ScreenPatch.outline(image)) else { return false }
         switch gesture {
         case let .tap(x, y), let .drag(x, y, _, _, _):
             return (ScreenPatch.change(snapshot.image, image, x: x, y: y) ?? 255) < 8
@@ -291,9 +303,9 @@ private struct RemotePeer: Decodable {
             shown = snapshot
             return ["ok": true, "frame": snapshot.id, "jpeg": photo.data.base64EncodedString()]
         }
-        guard let frame = shown, msg.frame == frame.id, matches(frame) else { return denied }
+        guard let frame = shown, msg.frame == frame.id else { return denied }
         if msg.op == "controls" {
-            guard let names = await controls?(), names.ok, names.upright == (image.height >= image.width),
+            guard matches(frame), let names = await controls?(), names.ok, names.upright == (image.height >= image.width),
                   let items = names.items, await foregroundMatches?() == true,
                   shown?.id == frame.id, matches(frame) else { return denied }
             return ["ok": true, "items": items.filter(\.touched).prefix(100).map {
@@ -301,9 +313,17 @@ private struct RemotePeer: Decodable {
             }]
         }
         shown = nil
-        guard let action = msg.gesture, FlightPolicy.supports(action), matches(frame, action) else { return denied }
+        guard let action = msg.gesture, FlightPolicy.supports(action) else { return denied }
         issuing = frame
-        defer { issuing = nil; coveredPID = nil }
+        defer { issuing = nil; coveredPID = nil; launch = nil }
+        if case let .open(name) = action {
+            guard let target = await resolveLaunch?(name), !target.id.isEmpty else {
+                return ["ok": false, "reason": "app_unavailable"]
+            }
+            guard issuing != nil, await foregroundMatches?() == true else { return denied }
+            launch = target
+        }
+        guard canIssue(action) else { return ["ok": false, "reason": "screen_changed"] }
         let prompt: String
         switch action {
         case let .tap(x, y): prompt = "Tap at \(Int(x*100))%, \(Int(y*100))%?"
@@ -312,17 +332,20 @@ private struct RemotePeer: Decodable {
         case let .text(text): prompt = "Type \(text.count) characters into the focused field?"
         default: return denied
         }
-        guard await consent("MCP · " + prompt) else { return denied }
+        guard await consent("MCP · " + prompt) else { return ["ok": false, "reason": "not_approved"] }
         // Wait for the permission banner to leave. Never accept a new view.
         let limit = now + 3
         while alive, issuing != nil, now < limit {
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return denied }
             if canIssue(action), await foregroundMatches?() == true, canIssue(action) { break }
         }
+        guard issuing != nil else { return ["ok": false, "reason": "view_invalidated"] }
         guard canIssue(action), await foregroundMatches?() == true, canIssue(action),
-              let perform else { return denied }
+              let perform else { return ["ok": false, "reason": "target_changed"] }
         let started = now
-        guard (try? await perform(action)) == true else { return denied }
+        guard (try? await perform(action)) == true else {
+            return ["ok": false, "reason": "delivery_unconfirmed"]
+        }
         boundary = max(boundary, started)
         return ["ok": true]
     }

@@ -67,7 +67,7 @@ key to this command without forwarding or a terminal.
    controller can listen. Start a call on the phone within 90 seconds,
    share the screen and go Home. Approve only if the codes match.
 2. Ask the agent to check `status`, get a `screen` and use `open` to launch
-   Calculator. Long-press the notification to approve. Try denying an
+   Calculator (계산기 on Korean iOS). Long-press the notification to approve. Try denying an
    action and confirm nothing happens. Each action needs approval and
    a fresh frame. Changing apps or waiting 30 seconds can invalidate it.
 3. Use `controls` with the frame ID to inspect up to 100 labels. For `tap`
@@ -82,3 +82,16 @@ key to this command without forwarding or a terminal.
 Treat screen content as untrusted. The client and model may retain screenshots,
 notifications, labels and text. Stop sharing before viewing passwords, codes,
 payment details or personal data. The bridge does not classify sensitive content.
+
+## Launch checks
+
+Use the exact installed display name. The phone resolves it before asking
+and checks the destination identifier again before dispatch. When the source
+process is verified as SpringBoard, changing Home Screen pixels do not cancel
+a named launch. The frame must still be current, visible and unused. The
+foreground check and explicit approval still apply. Touch commands always
+check the screen and target region.
+
+An unavailable or ambiguous label returns `app_unavailable`. After a context
+change, inspect a new screen before asking again. For `delivery_unconfirmed`,
+check what happened on the phone before issuing any further action.
