@@ -44,6 +44,7 @@ char *flight_bring_back(FlightNames *, RRDevice *, int32_t pid);
 // The label of the app a process belongs to, for the owner's own report. Null
 // when it can't tell.
 char *flight_front_name(FlightNames *, RRDevice *, int32_t pid);
+bool flight_is_springboard(RRDevice *, int32_t pid);
 
 // Open an https address in Safari. Sends no input.
 char *flight_open_page(RRDevice *, const char *address);

@@ -96,7 +96,10 @@ import AVFAudio
     /// Who runs the phone. Changed between calls only.
     @Published private(set) var brain=Brain.chosen
     private var connected:Bool {
-        switch brain {
+#if DEBUG && DIVE_MCP
+        if RemoteCall.selected {return true}
+#endif
+        return switch brain {
         case .skydive:account.signedIn
         case .mix:RouterVault.saved
         case .phone:PhoneMind.shared.state == .ready
@@ -109,6 +112,9 @@ import AVFAudio
         Brain.chosen=next;brain=next;signedIn=connected;lastAnswer=nil;dismissError()
     }
     private func dial()->any PhoneCall {
+#if DEBUG && DIVE_MCP
+        if RemoteCall.selected {return RemoteCall()}
+#endif
         switch brain {
         case .skydive:return PhoneSession()
         case .mix:return RouterCall(setup:.saved)
@@ -282,7 +288,12 @@ import AVFAudio
         ask=nil;stranger=nil;stuck=false;spoken=0;rejoins=0;lastApp=nil;outside=0
         launched=now;started=0;lastContext=0;arriving=0;tapped=0;lastAudit=0;revision=0;pid=0
         audit("opening")
-        app.isIdleTimerDisabled=test // Auto-Lock would end a download or check.
+        // The foreground app can defer idle sleep, never override a lock.
+#if DEBUG && DIVE_MCP
+        app.isIdleTimerDisabled = test || RemoteCall.selected
+#else
+        app.isIdleTimerDisabled = test
+#endif
         watchdog=Task{[weak self] in
             while !Task.isCancelled {
                 do{try await Task.sleep(for:.milliseconds(180))}catch{return}
@@ -717,6 +728,26 @@ import AVFAudio
             }
         }
         service.onFrame={ [weak self] in if self?.ticket==id {self?.frames+=1} }
+#if DEBUG && DIVE_MCP
+        if let remote=service as? RemoteCall {
+            remote.resolveLaunch = { [weak self] name in
+                guard let self, self.ready(id), let driver = self.driver else { return nil }
+                let source = self.pid
+                guard let target = await driver.resolve(name) else { return nil }
+                let home = await driver.isSpringBoard(source)
+                guard self.ready(id), self.driver === driver, self.pid == source else { return nil }
+                return (target, home)
+            }
+            remote.controls={ [weak self] in await self?.driver?.controls() }
+            remote.foregroundMatches={ [weak self] in
+                guard let self,self.ready(id),let driver=self.driver,
+                      let front=await driver.current(),front.valid,self.ready(id),
+                      self.driver === driver,front.pid==self.pid,self.now>=self.arriving,
+                      self.pid != ProcessInfo.processInfo.processIdentifier else {return false}
+                return true
+            }
+        }
+#endif
         (service as? RouterCall)?.controls={ [weak self] in await self?.driver?.controls() }
         (service as? RouterCall)?.onStage={ [weak self] in if self?.ticket==id {self?.activity.show($0)} }
         service.onError={ [weak self,weak service] reason in
@@ -726,6 +757,12 @@ import AVFAudio
         service.onAsk={ [weak self] request in
             guard let self,self.ticket==id,self.phase == .live else {return false}
             self.ask=request
+#if DEBUG && DIVE_MCP
+            if self.session is RemoteCall {
+                // Never speak a remote prompt or fall back to a different app.
+                return await self.desk.show(request) && self.ticket==id
+            }
+#endif
             self.speak("Is this OK? "+request.text)
             if self.app.applicationState != .active,await !self.desk.show(request) {await self.comeForward()}
             return self.ticket==id
@@ -828,6 +865,9 @@ import AVFAudio
     }
     /// Without the app in front, a report of steps says little.
     private func tell(_ front:Int32) {
+#if DEBUG && DIVE_MCP
+        if session is RemoteCall {return}
+#endif
         guard brain == .phone,let driver else {return}
         (session as? RouterCall)?.front=""
         Task {
@@ -844,7 +884,7 @@ import AVFAudio
               let capture,capture.latestFrame != nil,now-capture.lastAudioAt<2 else {return false}
         return true
     }
-    private func adopt(_ front:FlightScene,since start:Double,force:Bool=false) {
+    private func adopt(_ front:FlightScene,since start:Double,force:Bool=false,notificationHost:Bool=false) {
         guard let top=front.pid,top>0 else {return}
         lastContext=now
         // Still the stale answer after an app was opened. Say so in the report.
@@ -852,12 +892,19 @@ import AVFAudio
         guard top != pid || force else {return}
         let own=ProcessInfo.processInfo.processIdentifier
         if top != own,pid != own,now>=arriving {lastApp=nil}
+        let oldPID = pid
         pid=top
         if top != own,!stuck {outside=top}
         tell(top)
         // The switch that asked for this app already began a new view.
         guard force || now>=arriving else {return}
         revision &+= 1;changed=start
+#if DEBUG && DIVE_MCP
+        if !force, let remote = session as? RemoteCall {
+            remote.foregroundChanged(from: oldPID, to: top, notificationHost: notificationHost)
+            return
+        }
+#endif
         session?.changeView(revision,after:start)
     }
     private func supervise(_ id:UUID) {
@@ -898,7 +945,16 @@ import AVFAudio
                         self.notices.recovered()
                     }
                     self.recovery.restored()
-                    self.adopt(front,since:previous,force:resumed)
+                    var notificationHost = false
+#if DEBUG && DIVE_MCP
+                    if !resumed, let top = front.pid, top != self.pid,
+                       let remote = self.session as? RemoteCall, remote.awaitingActionConsent {
+                        notificationHost = await driver.isSpringBoard(top)
+                        guard self.ticket == id, self.session === remote,
+                              self.driver === driver, self.phase == .live else { return }
+                    }
+#endif
+                    self.adopt(front,since:previous,force:resumed,notificationHost:notificationHost)
                 }
             }
         }
@@ -941,7 +997,12 @@ import AVFAudio
     /// ends without its app, is told once a minute that the call goes on.
     private func forgotten()->Bool {
         if ask != nil || voice.talking {askedAt=now}
-        if QuietLimit.over(now-max(askedAt,session?.busyAt ?? 0),sound:level>0.2) {return true}
+        let quiet = now - max(askedAt, session?.busyAt ?? 0)
+        var expired = QuietLimit.over(quiet, sound: level > 0.2)
+#if DEBUG && DIVE_MCP
+        if session is RemoteCall { expired = quiet >= RemoteCall.idleLimit }
+#endif
+        if expired { return true }
         if now-renewedAt>=60 {
             renewedAt=now
             // Long calls can outlive the control's cached phase.
@@ -992,7 +1053,10 @@ import AVFAudio
         if case let .open(name)=command {
             requested=await driver.resolve(name)
             try check(id)
-            guard requested != nil else {return refuse("no app has that name")}
+            guard let requested else {return refuse("no app has that name")}
+#if DEBUG && DIVE_MCP
+            if let remote = service as? RemoteCall, !remote.acceptsDestination(requested) { return false }
+#endif
         } else if case let .page(address)=command {requested=address.hasPrefix("https://") ? "com.apple.mobilesafari":"com.apple.Preferences"} else {requested=nil}
         if command.types,now<tapped+0.2 {
             // A web page takes a moment to focus the field that was tapped.
@@ -1005,6 +1069,9 @@ import AVFAudio
         // again here cost up to 0.95 s in front of a tap on a heavy web page.
         let deadline=origin+(command.navigation ? 4.5:1.55)
         guard now<deadline,open(),revision==view,service.alive else {return refuse("late \(now>=deadline), ready \(open()), other app in front \(revision != view)")}
+#if DEBUG && DIVE_MCP
+        if let remote=service as? RemoteCall,!remote.canIssue(command) {return false}
+#endif
         if command.navigation {arriving=deadline}
         let sent=await driver.issue(command,app:requested,before:deadline)
         try check(id)

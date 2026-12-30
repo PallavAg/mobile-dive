@@ -195,6 +195,14 @@ final class FlightDriver:@unchecked Sendable {
             return id
         }
     }
+#if DEBUG && DIVE_MCP
+    func isSpringBoard(_ pid: Int32) async -> Bool {
+        await run(on: report) { [self] in
+            guard !stopped, let device = link.device else { return false }
+            return flight_is_springboard(device, pid)
+        }
+    }
+#endif
     /// The app a process belongs to, for the report of the AI on this phone.
     func name(of pid:Int32)async->String? {
         await run(on:report) {[self] in

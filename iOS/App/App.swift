@@ -19,7 +19,11 @@ import SwiftUI
         WindowGroup {
             root
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) {
-                    _ in live.foreground()
+                    _ in
+#if DEBUG && DIVE_MCP
+                    RemoteCall.migrateIfNeeded()
+#endif
+                    live.foreground()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                     live.controls.publish()
