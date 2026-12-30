@@ -80,7 +80,7 @@ xcrun devicectl device process launch --device "$DEVICE" "$APP_ID" -- -privateMC
 
 ## TLS 자동 갱신
 
-새로 등록하면 RSA 공개 키 지문을 사용합니다. 기존 설치는 먼저 앱을 업데이트하고 기존 인증서를 openssl x509 -outform DER로 변환해 앱 컨테이너의 Library/Caches/previous-cert.der에 복사합니다. 통화를 시작하면 기존 지문과 일치하는 경우에만 전환됩니다. 갱신 후 연결에 성공할 때까지 기존 인증서를 보관하세요.
+새로 등록하면 RSA 공개 키 지문을 사용합니다. 기존 설치는 먼저 앱을 업데이트하고 기존 인증서를 openssl x509 -outform DER로 변환해 앱 컨테이너의 Library/Caches/previous-cert.der에 복사합니다. 수정한 MCP 앱을 열면 기존 지문과 일치하는 경우에만 전환됩니다. 갱신 후 연결에 성공할 때까지 기존 인증서를 보관하세요.
 
 VPS의 renew.py 옆에 mobile-dive-renew 서비스와 타이머 파일을 복사하고 해당 폴더에서 실행합니다. 새로 등록했다면 첫 줄은 건너뜁니다. 매일 확인하고 만료까지 7일 이하면 30일 인증서로 교체합니다. 연결 중이면 다음 실행으로 미룹니다. 로그아웃 후에도 사용자 서비스가 실행되도록 설정하세요. 키 유출이나 주소 변경 시 다시 등록하세요. Apple 개발 프로파일은 별개입니다.
 

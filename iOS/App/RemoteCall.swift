@@ -101,6 +101,14 @@ private struct RemotePeer: Codable {
 }
 
 @MainActor final class RemoteCall: PhoneCall {
+    static func migrateIfNeeded() {
+        let original = URL.cachesDirectory.appending(path: "previous-cert.der")
+        guard selected, FileManager.default.fileExists(atPath: original.path),
+              !FileManager.default.fileExists(atPath: URL.cachesDirectory.appending(path: "phone.json").path)
+        else { return }
+        _ = try? RemotePeer.load()
+    }
+
     static let lifetime: TimeInterval = 3 * 60 * 60
     static let idleLimit: TimeInterval = 30 * 60
     // Dedicated debug builds can be started from the phone without Xcode.

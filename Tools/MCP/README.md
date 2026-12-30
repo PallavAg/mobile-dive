@@ -142,7 +142,7 @@ this option. An ordinary cold launch from the app icon omits these flags.
 
 ## Automatic TLS renewal
 
-New pairings pin the RSA public key. Existing users must first install the updated app and copy the original certificate (openssl x509 -outform DER) to Library/Caches/previous-cert.der in the app container. Start a call to migrate the matching original fingerprint before replacing the certificate. Keep a backup of that certificate until a renewed call succeeds.
+New pairings pin the RSA public key. Existing users must first install the updated app and copy the original certificate (openssl x509 -outform DER) to Library/Caches/previous-cert.der in the app container. Open the updated MCP app to migrate the matching original fingerprint before replacing the certificate. Keep a backup of that certificate until a renewed call succeeds.
 
 Copy both mobile-dive-renew unit files alongside renew.py on the VPS. From that directory run the following. Skip the first line for new pairings. The user timer checks daily and replaces a 30-day certificate with seven days remaining. Busy sessions defer renewal. Enable user lingering for unattended use. Reprovision for a compromised key or changed address. Apple profiles are separate.
 
