@@ -6,7 +6,7 @@
 
 extension RemoteCall {
     static func check() async throws {
-        let call = RemoteCall()
+        let call = RemoteCall(sessionConsent: false)
         let media = PhoneCapture()
         let context = CGContext(data: nil, width: 300, height: 600, bitsPerComponent: 8,
                                 bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!
@@ -135,6 +135,44 @@ extension RemoteCall {
         await call.work?.value
         call.handle(Message(op: "screen", seq: 1))
         precondition(!call.alive)
+        let once = RemoteCall(sessionConsent: true)
+        once.capture = media
+        once.socket = NWConnection(host: "127.0.0.1", port: 47951, using: .tcp)
+        once.ping = once.now
+        once.expiry = once.now + 600
+        once.clear = { true }
+        once.valid = { true }
+        once.foregroundMatches = { true }
+        once.resolveLaunch = { _ in ("test.calc", true) }
+        var prompts = 0, actions = 0
+        once.onAsk = { ask in
+            precondition(ask.text.contains("without further prompts"))
+            prompts += 1
+            once.answer(ask.id, true)
+            return true
+        }
+        once.perform = { step in
+            precondition(once.canIssue(step))
+            actions += 1
+            return true
+        }
+        let blocked = await once.execute(Message(op: "screen"))
+        precondition(blocked["ok"] as? Bool == false)
+        once.handle(Message(code: "123456"))
+        await once.work?.value
+        for op in ["tap", "swipe", "type", "open"] {
+            media.lastFrameAt = once.now
+            let frame = await once.execute(Message(op: "screen"))
+            let command = Message(op: op, frame: frame["frame"] as? String, app: "Calculator",
+                                  text: "test", x: 0.4, y: 0.7, u: 0.4, v: 0.3)
+            let outcome = await once.execute(command)
+            precondition(outcome["ok"] as? Bool == true)
+            let replay = await once.execute(command)
+            precondition(replay["ok"] as? Bool == false)
+        }
+        precondition(prompts == 1 && actions == 4)
+        once.close()
+        precondition(!once.approved && !once.alive)
         print("RemoteCall offline checks passed")
     }
 }

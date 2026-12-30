@@ -95,3 +95,13 @@ check the screen and target region.
 An unavailable or ambiguous label returns `app_unavailable`. After a context
 change, inspect a new screen before asking again. For `delivery_unconfirmed`,
 check what happened on the phone before issuing any further action.
+
+## Optional session approval for personal debug builds
+
+The default is per-action approval. Launch the debug app locally with both
+`-privateMCP -sessionMCP` to offer a single approval for the current call.
+After matching the code and accepting the phone prompt, the controller can
+open apps, tap, swipe and type across apps without further prompts for up to
+ten minutes. Stop sharing before sensitive actions. Lock, disconnect, expiry
+or ending the call requires a new approval. The remote client cannot select
+this option. An ordinary cold launch from the app icon omits these flags.

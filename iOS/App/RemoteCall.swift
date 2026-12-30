@@ -96,6 +96,11 @@ private struct RemotePeer: Decodable {
     private var socket: NWConnection?
     private var input = Data()
     private var ping = 0.0, expiry = 0.0
+    // Selected locally at launch. No network message can change this policy.
+    private let sessionConsent: Bool
+    init(sessionConsent: Bool = ProcessInfo.processInfo.arguments.contains("-sessionMCP")) {
+        self.sessionConsent = sessionConsent
+    }
     private var approved = false
     private var sequence = 0
     private var work: Task<Void, Never>?
@@ -111,6 +116,7 @@ private struct RemotePeer: Decodable {
         if id == question, decision == nil { decision = yes }
     }
     func close() {
+        approved = false
         socket?.cancel()
         socket = nil
         work?.cancel()
@@ -197,7 +203,10 @@ private struct RemotePeer: Decodable {
             guard let code = msg.code, code.count == 6, code.allSatisfy({ $0.isASCII && $0.isNumber })
             else { end(); return }
             work = Task {
-                guard await consent("MCP \(code) · Share screen and controls for up to 10 minutes? Match the code on your computer.") else { end(); return }
+                let scope = sessionConsent
+                    ? "Allow screen sharing, taps, swipes, typing and app launches without further prompts for up to 10 minutes? Stop sharing to end."
+                    : "Share screen and controls for up to 10 minutes? Match the code on your computer."
+                guard await consent("MCP \(code) · " + scope) else { end(); return }
                 approved = true
                 work = nil
                 send(["approved": true])
@@ -324,20 +333,22 @@ private struct RemotePeer: Decodable {
             launch = target
         }
         guard canIssue(action) else { return ["ok": false, "reason": "screen_changed"] }
-        let prompt: String
-        switch action {
-        case let .tap(x, y): prompt = "Tap at \(Int(x*100))%, \(Int(y*100))%?"
-        case let .drag(x, y, u, v, _): prompt = "Swipe \(Int(x*100))%, \(Int(y*100))% to \(Int(u*100))%, \(Int(v*100))%?"
-        case let .open(app): prompt = "Open \(app)?"
-        case let .text(text): prompt = "Type \(text.count) characters into the focused field?"
-        default: return denied
-        }
-        guard await consent("MCP · " + prompt) else { return ["ok": false, "reason": "not_approved"] }
-        // Wait for the permission banner to leave. Never accept a new view.
-        let limit = now + 3
-        while alive, issuing != nil, now < limit {
-            do { try await Task.sleep(for: .milliseconds(250)) } catch { return denied }
-            if canIssue(action), await foregroundMatches?() == true, canIssue(action) { break }
+        if !sessionConsent {
+            let prompt: String
+            switch action {
+            case let .tap(x, y): prompt = "Tap at \(Int(x*100))%, \(Int(y*100))%?"
+            case let .drag(x, y, u, v, _): prompt = "Swipe \(Int(x*100))%, \(Int(y*100))% to \(Int(u*100))%, \(Int(v*100))%?"
+            case let .open(app): prompt = "Open \(app)?"
+            case let .text(text): prompt = "Type \(text.count) characters into the focused field?"
+            default: return denied
+            }
+            guard await consent("MCP · " + prompt) else { return ["ok": false, "reason": "not_approved"] }
+            // Wait for the permission banner to leave. Never accept a new view.
+            let limit = now + 3
+            while alive, issuing != nil, now < limit {
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return denied }
+                if canIssue(action), await foregroundMatches?() == true, canIssue(action) { break }
+            }
         }
         guard issuing != nil else { return ["ok": false, "reason": "view_invalidated"] }
         guard canIssue(action), await foregroundMatches?() == true, canIssue(action),
