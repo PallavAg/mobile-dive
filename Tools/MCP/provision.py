@@ -7,6 +7,7 @@ import ssl
 import subprocess
 import argparse
 import tempfile
+from pathlib import Path
 
 from bridge import ROOT, local
 
