@@ -305,6 +305,9 @@ extension FlightFault {
     }
 
     static let guide = URL(string: "https://github.com/PallavAg/mobile-dive/blob/main/Docs/Troubleshooting.md")!
+    static let relayGuide = URL(string: guide.absoluteString + "#use-a-relay-instead-of-a-vpn")!
+    /// The VPN or the relay itself is the trouble, so the other may work.
+    var aboutRoute: Bool { [20, 21, 22, 24, 25].contains(code) }
     var link: URL { URL(string: Self.guide.absoluteString + "#" + label.lowercased()) ?? Self.guide }
 
     /// Every fixed entry, for tests and for checking the guide.
