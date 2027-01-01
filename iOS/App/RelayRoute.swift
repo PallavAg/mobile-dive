@@ -37,6 +37,9 @@ struct RelayRoute: Equatable, Sendable {
     }
 
     static func on(in store: UserDefaults = .standard) -> Bool { store.bool(forKey: onKey) }
+    /// The owner has picked between the VPN and a relay. Until then setup asks,
+    /// so that iOS never offers a VPN to somebody who wants to do without.
+    static func picked(in store: UserDefaults = .standard) -> Bool { store.object(forKey: onKey) != nil }
     static func chosen(in store: UserDefaults = .standard) -> [Self]? { list(store.string(forKey: addressKey) ?? "") }
 
     /// Several relays, the preferred one first. Nil if any of them is no address.
