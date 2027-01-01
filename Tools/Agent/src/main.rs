@@ -10,13 +10,16 @@ mod identity;
 use serde_json::{json, Value};
 use std::{process::ExitCode, time::Duration};
 
-const USAGE: &str = "dive-agent serve [--port 27043]   wait for the iPhone (keep this running)
+const USAGE: &str = "dive-agent serve [--port 27043] [--wake COMMAND]
+                                  wait for the iPhone (keep this running). COMMAND
+                                  opens Mobile Dive when a task needs a call
 dive-agent pair [--address A,B] [--port 27043] [--print]
                                   copy the code for Settings > Agents in Mobile Dive
 dive-agent acp                    Agent Client Protocol on stdin and stdout
 dive-agent ask [--wait] \"TASK\"    one task, answers on stdout (--wait also waits for a call)
 dive-agent tell \"TEXT\"            add to or correct the task that is running
 dive-agent inbox [--wait]         what the owner asked Skydive to pass on
+dive-agent hangup                 end the call
 dive-agent status                 whether a call is running on the iPhone";
 
 fn option(words: &mut Vec<String>, name: &str) -> Option<String> {
@@ -34,16 +37,18 @@ async fn main() -> ExitCode {
     let mut words: Vec<String> = std::env::args().skip(1).collect();
     let port = option(&mut words, "--port").map_or(Ok(27043), |p| p.parse::<u16>());
     let address = option(&mut words, "--address");
+    let wake = option(&mut words, "--wake");
     let print = flag(&mut words, "--print");
     let wait = flag(&mut words, "--wait");
     let Ok(port) = port else { return usage() };
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let result = match words.as_slice() {
-        ["serve"] => hub::serve(port).await,
+        ["serve"] => hub::serve(port, wake).await,
         ["pair"] => identity::pair(address, port, print),
         ["acp"] => acp::run().await,
         ["ask", task] => return ask(task, wait).await,
-        ["tell", text] => tell(text).await,
+        ["tell", text] => tell(json!({"type": "more", "text": text})).await,
+        ["hangup"] => tell(json!({"type": "hangup"})).await,
         ["inbox"] => inbox(wait).await,
         ["status"] => status().await,
         _ => return usage(),
@@ -69,10 +74,10 @@ async fn status() -> std::io::Result<()> {
     Ok(())
 }
 
-/// For a task that someone else started, such as one in an agent app.
-async fn tell(text: &str) -> std::io::Result<()> {
+/// For a call or task that someone else started, such as one in an agent app.
+async fn tell(message: Value) -> std::io::Result<()> {
     let mut line = hub::Line::connect().await?;
-    line.send(&json!({"type": "more", "text": text})).await?;
+    line.send(&message).await?;
     match line.next().await? {
         Some(answer) if answer["ok"] == true => Ok(()),
         Some(answer) => Err(std::io::Error::other(answer["text"].as_str().unwrap_or("not added").to_string())),

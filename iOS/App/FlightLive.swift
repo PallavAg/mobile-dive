@@ -63,6 +63,8 @@ import AVFAudio
     private var restoreData=false
     private var connector:FlightConnector?
     private var agents:AgentLink?
+    /// An agent started this call, so the owner may not know that it listens.
+    private var byAgent=false
     private var ticket=UUID()
     private var driver:FlightDriver?
     private var tunnel:RecoveryTunnel?
@@ -610,6 +612,7 @@ import AVFAudio
     private func present(_ id:UUID,fromControl:Bool=false){
         let service=dial(), sound=microphone
         sound.use(service.voice)
+        sound.hush(byAgent)
         let screen=PhoneCapture(pose:driver?.pose.flatMap{$0.folds ? $0:nil}){data in sound.push(data)}
         session=service;capture=screen;phase = .sharing;status=""
         if fromControl {
@@ -635,6 +638,9 @@ import AVFAudio
                 let prepared=screen.prepareControlPlayback { voice.begin(systemSpeech:false) }
                 link?.mark(prepared ? "voice-output-ready":"voice-output-unavailable")
             }
+        }
+        if byAgent {
+            screen.onPicker={ [weak self] in Task {await self?.acceptPanel(id)} }
         }
         screen.onEnd={ [weak self] failure in
             guard let self,self.ticket==id else {return}
@@ -799,7 +805,7 @@ import AVFAudio
             let active=app.applicationState == .active
             if gate.sample(active:active,at:now) {return}
             if let driver,driver.pose?.folds != true,app.applicationState == .inactive,panel.due(active:active,at:now) {
-                let sent=await driver.tapBesidePanel(before:now+0.5)
+                let sent=await driver.tapPanel(SharePanelTap.place,before:now+0.5)
                 link?.mark(sent ? "panel-tap":"panel-tap-failed")
             }
             try await Task.sleep(for:.milliseconds(75))
@@ -850,8 +856,8 @@ import AVFAudio
     }
     /// Only once the owner shares the screen and the call is up.
     private func joinAgents(_ id:UUID) {
-        guard agents==nil,AgentChoice.on(),let code=AgentVault.read() else {return}
-        let next=AgentLink(code)
+        guard AgentChoice.on(),let code=AgentVault.read() else {return}
+        let next=agents ?? AgentLink(code)
         next.onTask={ [weak self] words in
             guard let self,self.ticket==id,self.ready(id),self.ask==nil else {return false}
             return self.reply(words)
@@ -861,9 +867,46 @@ import AVFAudio
             self.session?.fence()
             _=self.session?.say("Stop now, and leave the screen as it is.")
         }
+        next.onHangup={ [weak self] in if self?.ticket==id {self?.stop()} }
+        // Shorter when the owner may not be there.
+        next.patience=byAgent ? 180:600
         agents=next
         next.start()
-        link?.mark("agents-on")
+        next.joined()
+        link?.mark(byAgent ? "agent-call":"agents-on")
+    }
+    /// While the app is open, so that an agent can start a call.
+    func standBy(_ open:Bool) {
+        guard phase == .idle else {return}
+        guard open,AgentChoice.starts(),PairStore.present,let code=AgentVault.read() else {
+            agents?.close();agents=nil
+            return
+        }
+        guard agents==nil else {return}
+        let next=AgentLink(code)
+        next.onStart={ [weak self] in
+            guard let self,self.phase == .idle else {return "Mobile Dive is busy. Try again in a moment."}
+            guard self.signedIn else {return "The owner has to sign in to \(self.brain.name) in Mobile Dive first."}
+            self.byAgent=true
+            self.start()
+            guard self.phase == .idle else {return nil}
+            self.byAgent=false
+            return self.fault.map {"\($0.title). \($0.message)"} ?? "Mobile Dive has to be open on the unlocked iPhone."
+        }
+        agents=next
+        next.start()
+    }
+    /// The owner allowed this once for all, in Settings > Agents.
+    private func acceptPanel(_ id:UUID) async {
+        for attempt in 0..<8 {
+            try? await Task.sleep(for:.milliseconds(attempt==0 ? 900:600))
+            guard ticket==id,phase == .sharing,byAgent,AgentChoice.starts(),let driver,app.applicationState != .background else {return}
+            let items=await driver.controls()?.items
+            guard ticket==id,phase == .sharing else {return}
+            let place=SharePanelButton.find((items ?? []).map{($0.label,$0.x,$0.y)})
+            link?.mark("panel-look",note:"\(items?.count ?? -1) names, button \(place != nil)")
+            if let place,await driver.tapPanel(place,before:now+0.8) {link?.mark("panel-accepted")}
+        }
     }
     /// Without the app in front, a report of steps says little.
     private func tell(_ front:Int32) {
@@ -1085,7 +1128,11 @@ import AVFAudio
             notices.finish(message)
         }
         voice.finish()
-        agents?.close();agents=nil
+        // A try that is repeated keeps the agent that asked for it.
+        if follow==nil {
+            if byAgent,started==0 {agents?.failed(reason.map {"The call didn't start. \($0.title). \($0.message)"} ?? "The call didn't start.")}
+            agents?.close();agents=nil;byAgent=false
+        }
         ticket=UUID()
         app.isIdleTimerDisabled=false
         phase = .stopping
@@ -1155,6 +1202,7 @@ import AVFAudio
             link=nil;checking=false;preparing=false;airplane=nil
             level=0;pending=false;phase = .idle;signedIn=connected
             explain(problem,path:kept)
+            standBy(app.applicationState == .active)
             if fault != nil {lastAnswer=nil;checked=false}
             if !off {supportStep = .idle;readyForLogin=false}
         }
@@ -1368,7 +1416,9 @@ extension FlightAssets.Problem {
 final class MicRoute:@unchecked Sendable {
     private let lock=NSLock()
     private weak var input:(any VoiceInput)?
-    private var speaking=false,muted=false
+    private var speaking=false,muted=false,hushed=false
+    /// For a whole call. It gets silence, never the room.
+    func hush(_ on:Bool){lock.withLock{hushed=on}}
     /// Mean square levels: the room before the voice, and while it speaks.
     private var room=0.0,heard=0.0,count=0.0
     func use(_ next:any VoiceInput){lock.withLock{input=next}}
@@ -1392,7 +1442,7 @@ final class MicRoute:@unchecked Sendable {
         }
         let (target,silent)=lock.withLock { ()->((any VoiceInput)?,Bool) in
             if speaking {heard+=power;count+=1} else {room=room==0 ? power:room*0.98+power*0.02}
-            return (input,muted)
+            return (input,muted || hushed)
         }
         target?.pushPCM(silent ? Data(count:data.count):data)
     }

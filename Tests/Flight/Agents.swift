@@ -54,11 +54,15 @@ import Foundation
         var open=true
         link.onTask={guard open else {return false};tasks.append($0);return true}
         link.onStop={stops+=1}
-        link.start()
+        link.start();link.joined()
         let clock=Task {while !Task.isCancelled {try? await Task.sleep(for:.milliseconds(100));link.tick(busyAt:busy)}}
         try await Task.sleep(for:.milliseconds(800))
         r=try await run(["status"])
         precondition(r.out.contains("A call is running") && link.holds,r.out)
+        var hungUp=0
+        link.onHangup={hungUp+=1}
+        r=try await run(["hangup"])
+        precondition(r.code==0 && hungUp==1,r.out)
         func answer(_ words:[String]) {
             let count=tasks.count
             Task {
@@ -129,6 +133,38 @@ import Foundation
         r=try await run(["ask","something long"])
         precondition(r.code==1 && r.out.contains("The call on the iPhone ended") && r.out.contains("I had to go"),r.out)
         clock.cancel()
+
+        // Open and not on a call: an agent starts one, if the owner allows that.
+        UserDefaults.standard.set(true,forKey:AgentChoice.key)
+        defer {for key in [AgentChoice.key,AgentChoice.startsKey] {UserDefaults.standard.removeObject(forKey:key)}}
+        for allowed in [false,true] {
+            UserDefaults.standard.set(allowed,forKey:AgentChoice.startsKey)
+            let idle=AgentLink(good)
+            var starts=0
+            idle.onTask={_ in true}
+            idle.onStart={
+                starts+=1
+                if starts==1 {return "Sign in first."}
+                Task {
+                    idle.joined()
+                    try? await Task.sleep(for:.milliseconds(300));idle.tick(busyAt:0)
+                    idle.said("Done: ok")
+                    for _ in 0..<30 {try? await Task.sleep(for:.milliseconds(100));idle.tick(busyAt:0)}
+                }
+                return nil
+            }
+            idle.start()
+            try await Task.sleep(for:.milliseconds(600))
+            r=try await run(["ask","x"])
+            precondition(r.code==1 && r.out.contains(allowed ? "Sign in first.":"No call is running"),r.out)
+            if allowed {
+                r=try await run(["ask","x"])
+                precondition(r.code==0 && r.out.hasSuffix("Done: ok\n"),r.out)
+            }
+            precondition(starts==(allowed ? 2:0))
+            idle.close()
+            try await Task.sleep(for:.milliseconds(1200))
+        }
         print("Passed agent pairing, tasks, answers, cancelling and hanging up over TLS")
     }
 }

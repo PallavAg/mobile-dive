@@ -23,9 +23,19 @@ Then start a call. The phone connects to the computer by itself, and leaves when
 
 Skydive does one task at a time, and others wait in line. Nothing that waits survives a restart of `dive-agent serve`. Skydive doesn't say when it is done, so Mobile Dive asks it to begin its last answer with “Done:” or “Stuck:”. Without that, a task ends after 15 seconds of silence. An agent can answer a question from Skydive with its next task.
 
+## Let an agent start the call
+
+For testing without anyone at the phone, turn on **Let agents start calls** in Settings → Agents. A task then starts a call by itself and shares the entire screen with the AI you chose, without asking you. The iPhone has to be unlocked and Mobile Dive open. The microphone stays silent in such a call, and it ends 3 minutes after the last task, or with `dive-agent hangup`.
+
+iOS cuts the connection of an app that isn’t in front, so a computer has to open Mobile Dive first. Give `dive-agent serve` a command for that, such as one that uses Xcode’s tools with a phone paired for development:
+
+```sh
+dive-agent serve --wake "xcrun devicectl device process launch --device <name> <bundle identifier>"
+```
+
 ## What an agent can’t do
 
-- Start a call or share the screen.
+- Start a call or share the screen, unless you turned that on.
 - Answer when Skydive asks you to confirm something, such as a payment. The question stays on the iPhone.
 - Connect without the code. The phone accepts only the computer whose certificate is in it, and the computer accepts only a phone with its token, over TLS 1.3. The code is in the iPhone’s Keychain and in `~/.config/dive-agent` on the computer. To replace it, delete that folder and pair again.
 

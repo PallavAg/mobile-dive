@@ -1,13 +1,25 @@
+import CoreGraphics
 import CryptoKit
 import Foundation
 import Security
 
 /// Tasks from another agent on the owner's computer, see Tools/Agent. Off until
 /// the owner pastes that computer's code. An agent can't start a call, share the
-/// screen or answer a question Skydive asks its owner.
+/// screen or answer a question Skydive asks its owner, unless a second switch lets
+/// it start calls. Then it also shares the screen, always without the microphone.
 enum AgentChoice {
     static let key = "flight.agents"
+    static let startsKey = "flight.agents.start"
     static func on(in store: UserDefaults = .standard) -> Bool { store.bool(forKey: key) }
+    static func starts(in store: UserDefaults = .standard) -> Bool { on(in: store) && store.bool(forKey: startsKey) }
+}
+
+/// The button in iOS's sharing panel, for a call that an agent starts.
+enum SharePanelButton {
+    static func find(_ items: [(label: String, x: Double, y: Double)]) -> CGPoint? {
+        items.last { $0.label.localizedCaseInsensitiveContains("share entire screen") || $0.label.localizedCaseInsensitiveContains("start sharing") }
+            .map { CGPoint(x: $0.x, y: $0.y) }
+    }
 }
 
 /// What `dive-agent pair` copies: `dive1.`, the SHA-256 of its certificate and a

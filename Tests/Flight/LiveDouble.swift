@@ -125,6 +125,7 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
     @Published var phase: SoloPhase = .idle
     @Published var brain: Brain = PhoneMind.asked != nil ? .phone : .skydive
     func mindChanged() {}
+    func standBy(_ open: Bool) {}
     func use(_ next: Brain) { brain = next }
     func connect(key: String) async -> String? { "OpenRouter didn’t accept that key." }
     @Published var signedIn = ProcessInfo.processInfo.arguments.contains("--test-signed-in")

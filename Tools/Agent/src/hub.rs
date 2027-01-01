@@ -2,8 +2,8 @@
 //! agents on this computer, which connect to a socket only this user can open.
 //! Every message is one line of JSON.
 //!
-//! To the phone: task (id, text), more (id, text), stop (id).
-//! From the phone: said (id, text), waiting (id, text), note (text), and done
+//! To the phone: start, hangup, task (id, text), more (id, text), stop (id).
+//! From the phone: call (on), failed (text), said (id, text), waiting (id, text), note (text), and done
 //! (id, reason, text, and how many additions it took in).
 use crate::identity::{folder, Identity};
 use serde_json::{json, Value};
@@ -11,6 +11,7 @@ use std::{
     collections::VecDeque,
     io,
     os::unix::fs::PermissionsExt,
+    process::Stdio,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -77,10 +78,19 @@ struct Job {
     client: Sender,
     text: String,
     added: Vec<String>,
+    /// Stays in line when no call can be started.
+    wait: bool,
 }
 #[derive(Default)]
 struct State {
     phone: Option<(u64, Sender)>,
+    /// Whether a call is up, and whether the owner lets agents start one.
+    call: bool,
+    starts: bool,
+    /// A command that opens Mobile Dive on the phone.
+    wake: Option<String>,
+    starting: bool,
+    failure: Option<String>,
     /// One task at a time, because there is one screen. The number is the phone's.
     running: Option<(u64, Job)>,
     queue: VecDeque<Job>,
@@ -99,7 +109,7 @@ impl State {
     }
     /// Gives the phone the next task if it is free.
     fn advance(&mut self) {
-        while self.running.is_none() && self.phone.is_some() {
+        while self.running.is_none() && self.call {
             let Some(job) = self.queue.pop_front() else { return };
             let id = self.next();
             if !self.tell_phone(json!({"type": "task", "id": id, "text": job.text})) {
@@ -133,19 +143,23 @@ impl Hub {
     fn begin(&self, text: &str, wait: bool, client: &Sender) -> Result<u64, String> {
         let text = fits(text)?;
         let mut state = self.state();
-        if state.phone.is_none() && !wait {
+        let start = !state.call && (state.wake.is_some() || state.starts);
+        if !state.call && !wait && !start {
             return Err(NO_CALL.into());
         }
         if state.queue.len() >= LONGEST_QUEUE {
             return Err("Too many tasks are waiting.".into());
         }
         let ticket = state.next();
-        let why = if state.phone.is_none() { Some(NO_CALL) } else if state.running.is_some() { Some("Another task is still running. This one is next in line.") } else { None };
+        let why = if start { Some("Starting a call on the iPhone.") } else if !state.call { Some(NO_CALL) } else if state.running.is_some() { Some("Another task is still running. This one is next in line.") } else { None };
         if let Some(why) = why {
             let _ = client.send(json!({"type": "queued", "text": why}));
         }
-        state.queue.push_back(Job { ticket, client: client.clone(), text, added: Vec::new() });
+        state.queue.push_back(Job { ticket, client: client.clone(), text, added: Vec::new(), wait });
         state.advance();
+        if start && !std::mem::replace(&mut state.starting, true) {
+            tokio::spawn(self.clone().start());
+        }
         Ok(ticket)
     }
     /// Adds to a task that is waiting or running. Without a ticket, the running one.
@@ -170,6 +184,62 @@ impl Hub {
         job.added.push(text);
         Ok(())
     }
+    async fn start(self) {
+        let result = self.call_phone().await;
+        let mut state = self.state();
+        state.starting = false;
+        let Err(why) = result else { return };
+        // The ones that can wait do, for the owner to start a call.
+        for job in std::mem::take(&mut state.queue) {
+            if job.wait {
+                let _ = job.client.send(json!({"type": "queued", "text": why}));
+                state.queue.push_back(job);
+            } else {
+                let _ = job.client.send(json!({"type": "done", "reason": "refused", "text": why}));
+            }
+        }
+    }
+    async fn call_phone(&self) -> Result<(), String> {
+        let (here, wake) = {
+            let mut state = self.state();
+            state.failure = None;
+            (state.phone.is_some(), state.wake.clone())
+        };
+        if let (false, Some(wake)) = (here, wake) {
+            let run = tokio::process::Command::new("sh").args(["-c", &wake]).stdin(Stdio::null()).kill_on_drop(true).output();
+            match tokio::time::timeout(Duration::from_secs(90), run).await {
+                Ok(Ok(out)) if out.status.success() => {}
+                _ => return Err("Mobile Dive couldn't be opened on the iPhone. It may be locked or out of reach.".into()),
+            }
+            self.until(Duration::from_secs(20), |state| state.phone.is_some())
+                .await
+                .map_err(|_| "Mobile Dive opened but didn't connect. Check Settings > Agents > Let agents start calls.".to_string())?;
+        }
+        if !self.state().tell_phone(json!({"type": "start"})) {
+            return Err(NO_CALL.into());
+        }
+        self.until(Duration::from_secs(120), |state| state.call).await
+    }
+    async fn until(&self, limit: Duration, ready: impl Fn(&State) -> bool) -> Result<(), String> {
+        let end = tokio::time::Instant::now() + limit;
+        while tokio::time::Instant::now() < end {
+            {
+                let mut state = self.state();
+                if ready(&state) {
+                    return Ok(());
+                }
+                if let Some(why) = state.failure.take() {
+                    return Err(why);
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        Err("The call didn't start in time.".into())
+    }
+    fn hang_up(&self) -> bool {
+        let state = self.state();
+        state.call && state.tell_phone(json!({"type": "hangup"}))
+    }
     fn stop(&self, ticket: u64) {
         let mut state = self.state();
         state.queue.retain(|job| job.ticket != ticket);
@@ -180,6 +250,14 @@ impl Hub {
     }
     fn from_phone(&self, message: Value) {
         let mut state = self.state();
+        if message["type"] == "call" {
+            state.call = message["on"] == true;
+            return state.advance();
+        }
+        if message["type"] == "failed" {
+            state.failure = Some(message["text"].as_str().unwrap_or("The call didn't start.").into());
+            return;
+        }
         if message["type"] == "note" {
             let Some(text) = message["text"].as_str() else { return };
             return state.note(text);
@@ -205,11 +283,13 @@ impl Hub {
         }
         state.advance();
     }
-    fn phone_arrived(&self, sender: Sender) -> u64 {
+    fn phone_arrived(&self, sender: Sender, hello: &Value) -> u64 {
         self.phone_left(None);
         let mut state = self.state();
         let id = state.next();
         state.phone = Some((id, sender));
+        state.call = hello["call"] == true;
+        state.starts = hello["starts"] == true;
         state.advance();
         id
     }
@@ -219,6 +299,8 @@ impl Hub {
             return;
         }
         state.phone = None;
+        state.call = false;
+        state.starts = false;
         if let Some((id, job)) = state.running.take() {
             let _ = job.client.send(json!({"type": "done", "id": id, "reason": "lost", "text": "The call on the iPhone ended."}));
         }
@@ -259,7 +341,7 @@ impl State {
     }
 }
 
-pub async fn serve(port: u16) -> io::Result<()> {
+pub async fn serve(port: u16, wake: Option<String>) -> io::Result<()> {
     let folder = folder()?;
     let identity = Arc::new(Identity::load(&folder)?);
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
@@ -283,11 +365,12 @@ pub async fn serve(port: u16) -> io::Result<()> {
         Err(_) => TcpListener::bind(("0.0.0.0", port)).await?,
     };
     println!("Waiting for the iPhone on {}", listener.local_addr()?);
-    run(listener, local, TlsAcceptor::from(Arc::new(config)), identity).await
+    run(listener, local, TlsAcceptor::from(Arc::new(config)), identity, wake).await
 }
 
-async fn run(listener: TcpListener, local: UnixListener, tls: TlsAcceptor, identity: Arc<Identity>) -> io::Result<()> {
+async fn run(listener: TcpListener, local: UnixListener, tls: TlsAcceptor, identity: Arc<Identity>, wake: Option<String>) -> io::Result<()> {
     let hub = Hub::default();
+    hub.state().wake = wake;
     // Strangers who connect and say nothing can't use up every socket.
     let places = Arc::new(tokio::sync::Semaphore::new(16));
     loop {
@@ -303,10 +386,10 @@ async fn run(listener: TcpListener, local: UnixListener, tls: TlsAcceptor, ident
                         let mut line = Line::new(tls.accept(stream).await?);
                         let hello = line.next().await?.unwrap_or(Value::Null);
                         let known = hello["type"] == "hello" && identity.admits(hello["token"].as_str().unwrap_or(""));
-                        Ok::<_, io::Error>(known.then_some(line))
+                        Ok::<_, io::Error>(known.then_some((line, hello)))
                     };
-                    if let Ok(Ok(Some(line))) = tokio::time::timeout(Duration::from_secs(8), greeting).await {
-                        let _ = phone(line, hub).await;
+                    if let Ok(Ok(Some((line, hello)))) = tokio::time::timeout(Duration::from_secs(8), greeting).await {
+                        let _ = phone(line, hello, hub).await;
                     }
                 });
             }
@@ -318,10 +401,10 @@ async fn run(listener: TcpListener, local: UnixListener, tls: TlsAcceptor, ident
     }
 }
 
-async fn phone(mut line: Line, hub: Hub) -> io::Result<()> {
+async fn phone(mut line: Line, hello: Value, hub: Hub) -> io::Result<()> {
     line.send(&json!({"type": "welcome"})).await?;
     let (sender, mut queue) = mpsc::unbounded_channel();
-    let me = hub.phone_arrived(sender);
+    let me = hub.phone_arrived(sender, &hello);
     println!("The iPhone is connected");
     let result = async {
         loop {
@@ -361,7 +444,7 @@ async fn client(mut line: Line, hub: Hub) -> io::Result<()> {
                     let Some(message) = message? else { return Ok(()) };
                     match message["type"].as_str() {
                         Some("status") => {
-                            let (phone, busy, waiting, notes) = { let state = hub.state(); (state.phone.is_some(), state.running.is_some(), state.queue.len(), state.notes.len()) };
+                            let (phone, busy, waiting, notes) = { let state = hub.state(); (state.call, state.running.is_some(), state.queue.len(), state.notes.len()) };
                             line.send(&json!({"type": "status", "phone": phone, "busy": busy, "waiting": waiting, "notes": notes})).await?;
                         }
                         Some("task") => match hub.begin(message["text"].as_str().unwrap_or(""), message["wait"] == true, &sender) {
@@ -372,6 +455,10 @@ async fn client(mut line: Line, hub: Hub) -> io::Result<()> {
                         Some("more") => {
                             let result = hub.add(task, message["text"].as_str().unwrap_or(""));
                             line.send(&json!({"type": "added", "ok": result.is_ok(), "text": result.err()})).await?;
+                        }
+                        Some("hangup") => {
+                            let ok = hub.hang_up();
+                            line.send(&json!({"type": "added", "ok": ok, "text": (!ok).then_some("No call is running.")})).await?;
                         }
                         Some("read") => reader = Some(hub.read(&sender, message["wait"] == true)),
                         Some("stop") => {
@@ -409,8 +496,11 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(2), line.next()).await.unwrap().unwrap().unwrap()
     }
     async fn joined(hub: &Hub) -> Line {
+        arrived(hub, json!({"call": true})).await
+    }
+    async fn arrived(hub: &Hub, hello: Value) -> Line {
         let (mine, theirs) = pair();
-        tokio::spawn(phone(theirs, hub.clone()));
+        tokio::spawn(phone(theirs, hello, hub.clone()));
         let mut mine = mine;
         assert_eq!(take(&mut mine).await["type"], "welcome");
         mine
@@ -477,6 +567,63 @@ mod tests {
         assert_eq!(take(&mut one).await["type"], "started");
         phone.send(&json!({"type": "done", "id": again["id"], "reason": "end", "added": 0})).await.unwrap();
         assert_eq!(take(&mut one).await["reason"], "end");
+    }
+
+    #[tokio::test]
+    async fn a_task_can_start_the_call() {
+        let hub = Hub::default();
+        let mut one = agent(&hub);
+        // Open, but the owner doesn't let agents start calls.
+        let phone = arrived(&hub, json!({"call": false, "starts": false})).await;
+        one.send(&json!({"type": "task", "text": "a"})).await.unwrap();
+        assert_eq!(take(&mut one).await["text"], NO_CALL);
+        drop(phone);
+        let mut phone = arrived(&hub, json!({"call": false, "starts": true})).await;
+        one.send(&json!({"type": "task", "text": "a"})).await.unwrap();
+        assert_eq!(take(&mut one).await["type"], "queued");
+        assert_eq!(take(&mut phone).await["type"], "start");
+        phone.send(&json!({"type": "failed", "text": "Sign in first."})).await.unwrap();
+        let why = take(&mut one).await;
+        assert!(why["reason"] == "refused" && why["text"] == "Sign in first.");
+        one.send(&json!({"type": "task", "text": "b"})).await.unwrap();
+        assert_eq!(take(&mut one).await["type"], "queued");
+        assert_eq!(take(&mut phone).await["type"], "start");
+        phone.send(&json!({"type": "call", "on": true})).await.unwrap();
+        assert_eq!(take(&mut phone).await["text"], "b");
+        assert_eq!(take(&mut one).await["type"], "started");
+        let mut shell = agent(&hub);
+        shell.send(&json!({"type": "hangup"})).await.unwrap();
+        assert_eq!(take(&mut shell).await["ok"], true);
+        assert_eq!(take(&mut phone).await["type"], "hangup");
+    }
+
+    #[tokio::test]
+    async fn the_phone_is_woken_when_it_is_away() {
+        let hub = Hub::default();
+        let mark = std::env::temp_dir().join(format!("dive-wake-{}", std::process::id()));
+        hub.state().wake = Some(format!("echo x >> '{}'", mark.display()));
+        let (mut one, mut two) = (agent(&hub), agent(&hub));
+        for line in [&mut one, &mut two] {
+            line.send(&json!({"type": "task", "text": "a"})).await.unwrap();
+            assert_eq!(take(line).await["type"], "queued");
+        }
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        // Once, also for two tasks.
+        assert_eq!(std::fs::read_to_string(&mark).unwrap(), "x\n");
+        std::fs::remove_file(&mark).unwrap();
+        let mut phone = arrived(&hub, json!({"call": false, "starts": true})).await;
+        assert_eq!(take(&mut phone).await["type"], "start");
+        drop(phone);
+        hub.state().wake = Some("exit 1".into());
+        let other = Hub::default();
+        other.state().wake = Some("exit 1".into());
+        let (mut stays, mut goes) = (agent(&other), agent(&other));
+        stays.send(&json!({"type": "task", "text": "a", "wait": true})).await.unwrap();
+        goes.send(&json!({"type": "task", "text": "b"})).await.unwrap();
+        take(&mut stays).await;
+        take(&mut goes).await;
+        assert_eq!(take(&mut stays).await["type"], "queued");
+        assert_eq!(take(&mut goes).await["reason"], "refused");
     }
 
     #[tokio::test]

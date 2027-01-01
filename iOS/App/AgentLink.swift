@@ -1,12 +1,19 @@
 import Foundation
 import Network
 
-/// The connection to Tools/Agent during one call. This phone connects out, to a
-/// certificate it knows, and ends it with the call. Nothing here is logged.
+/// The connection to Tools/Agent during one call, and before it while the app is
+/// open and agents may start calls. This phone connects out, to a certificate it
+/// knows. Nothing here is logged.
 @MainActor final class AgentLink {
     /// Gives a task to the AI that is on the call. False when it can't take one.
     var onTask: ((String) -> Bool)?
     var onStop: (() -> Void)?
+    /// Starts a call. Returns why it can't.
+    var onStart: (() -> String?)?
+    var onHangup: (() -> Void)?
+    /// How long the call stays open for another task.
+    var patience = 600.0
+    private var live = false
     private let code: AgentCode
     private var work: Task<Void, Never>?
     private var connection: NWConnection?
@@ -49,7 +56,14 @@ import Network
         last?.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in last?.cancel() })
     }
     /// Keeps the call open for the next task, for ten minutes after the last one.
-    var holds: Bool { turn != nil || usedAt > 0 && now - usedAt < 600 }
+    var holds: Bool { turn != nil || usedAt > 0 && now - usedAt < patience }
+
+    /// The call is up, and can take tasks.
+    func joined() {
+        live = true; usedAt = now
+        send(["type": "call", "on": true])
+    }
+    func failed(_ why: String) { send(["type": "failed", "text": why]) }
 
     // MARK: What happens on the call
     func said(_ text: String) {
@@ -97,11 +111,15 @@ import Network
         let id = (message["id"] as? NSNumber)?.uint64Value ?? 0
         switch message["type"] as? String {
         case "task":
-            guard turn == nil, let words = AgentTurn.words(message["text"] as? String ?? "") else {
+            guard live, turn == nil, let words = AgentTurn.words(message["text"] as? String ?? "") else {
                 return send(["type": "done", "id": id, "reason": "refused", "text": "Mobile Dive can't take this task."])
             }
             turn = AgentTurn(id: id, at: now)
             unsaid = [words]; blockedAt = now
+        case "start":
+            guard !live else { return send(["type": "call", "on": true]) }
+            if let why = AgentChoice.starts() ? onStart?() : "Agents may not start calls. The owner can allow it in Settings > Agents." { failed(why) }
+        case "hangup": onHangup?()
         case "more":
             guard turn?.id == id, unsaid.count < 20, let words = AgentTurn.more(message["text"] as? String ?? "") else { return }
             if unsaid.isEmpty { blockedAt = now }
@@ -141,7 +159,7 @@ import Network
             guard link.state == .ready, !Task.isCancelled else { return false }
             limit.cancel()
             connection = link; welcome = false
-            send(["type": "hello", "token": code.shown])
+            send(["type": "hello", "token": code.shown, "call": live, "starts": AgentChoice.starts()])
             let beat = Task { [weak self] in
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(10)) } catch { return }
@@ -158,7 +176,6 @@ import Network
                     guard let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return welcome }
                     if message["type"] as? String == "welcome" {
                         welcome = true
-                        if usedAt == 0 { usedAt = now }
                         flush()
                     } else if welcome { handle(message) }
                 }

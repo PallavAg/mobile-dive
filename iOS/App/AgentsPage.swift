@@ -4,12 +4,18 @@ import UIKit
 /// Lets another agent, such as one that tests an app, give tasks during a call.
 struct AgentsPage: View {
     @AppStorage(AgentChoice.key) private var on = false
+    @AppStorage(AgentChoice.startsKey) private var starts = false
     @State private var code = AgentVault.read()
     @State private var wrong = false
     var body: some View {
         ChoicePage(title: "Agents") {
             FlightSection(footer: "During a call, agents on your computer can give tasks and read the answers. You still start every call and answer every question here.") {
                 Switch(title: "Let agents give tasks", icon: "terminal", on: $on).disabled(code == nil)
+            }
+            if on, code != nil {
+                FlightSection(footer: "An agent can then share your entire screen with \(Brain.chosen.name) without asking you, whenever this iPhone is unlocked. Your microphone stays silent in those calls. Turn it off when you don’t test with it.") {
+                    Switch(title: "Let agents start calls", icon: "phone.arrow.up.right", on: $starts).accessibilityIdentifier("agents.start")
+                }
             }
             FlightSection(title: code == nil ? "Connect your computer" : "Connected computer",
                           footer: wrong ? "That isn’t a code from dive-agent. Copy it again."
@@ -30,5 +36,5 @@ struct AgentsPage: View {
         UIPasteboard.general.items = []
         wrong = false; code = AgentVault.read(); on = code != nil
     }
-    private func remove() { AgentVault.clear(); code = nil; on = false; wrong = false }
+    private func remove() { AgentVault.clear(); code = nil; on = false; starts = false; wrong = false }
 }

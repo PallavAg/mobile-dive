@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Offline checks of the failure catalogue, port choice and connection plan.
@@ -190,6 +191,7 @@ import Foundation
         for bad in ["","dive1.@mac:1","dive1.\(text)@mac","dive1.\(text)@:1","dive1.\(text)@mac:0","dive1.\(text)@a,,b:1","dive1.\(text.dropLast(4))@mac:1","dive2.\(text)@mac:1","dive1.\(text)@http://mac:1"] {
             check(AgentCode(bad)==nil,"no code")
         }
+        check(SharePanelButton.find([("Share Entire Screen",0.5,0.6),("Cancel",0.5,0.9)])==CGPoint(x:0.5,y:0.6) && SharePanelButton.find([("Stop Sharing",0.5,0.6)])==nil,"only the button that shares")
         check(AgentTurn.words("  ")==nil && AgentTurn.words(String(repeating:"x",count:3201))==nil,"no task")
         check(AgentTurn.words(String(repeating:"x",count:3200))!.utf8.count<=4000,"the longest task fits in one message")
         for (words,end) in [("Done: it is on",true),("**Done:** it is on",true),("All set.\nStuck: no Wi-Fi",true),("Done with the first part",false),("I'm not done: wait",false)] {
