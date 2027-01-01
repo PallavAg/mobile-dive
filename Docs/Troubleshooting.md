@@ -54,6 +54,8 @@ The relay connects only to the address a request came from, and only to the port
 
 If the relay stops during a session, control stops too. Mobile Dive doesn’t switch to the local VPN by itself.
 
+On a Mac, a relay that `launchd` starts at login needs its own permission. Allow `dive-relay` when macOS asks, or in System Settings → Privacy & Security → Local Network. Without it the relay prints `No route to host` and the iPhone shows MD-25. A relay started in Terminal doesn’t need this.
+
 ## Read a report
 
 A report has fixed words and numbers only. It never contains names, addresses, account details, screen contents or anything you typed.
