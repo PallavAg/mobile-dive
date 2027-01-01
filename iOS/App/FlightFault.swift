@@ -90,9 +90,9 @@ extension FlightFault {
                 "Come back and try again."])
 
     static let relayAbsent = Self(code: 24, title: "Your relay didn’t answer",
-        message: "Mobile Dive found no relay at the address in Settings.",
+        message: "Mobile Dive found no relay on the computers in Settings.",
         steps: ["Start the relay on your computer and keep that computer awake.",
-                "Check the address in **Settings › Connection**. Both devices need to be on the same network.",
+                "Check the computer in **Settings › Connection**. Both devices need to be on the same network.",
                 "To use the local VPN instead, turn off **Use a relay** there."])
     static let relayOneWay = Self(code: 25, title: "Your relay can’t reach this iPhone",
         message: "The relay answered, but it couldn’t connect back to this iPhone.",

@@ -30,7 +30,7 @@ echo "Flight UI logs and screenshots in $d"
 # account client, WebRTC, developer services or the native input library.
 mkdir "$d/App" "$d/Checks"
 cp Tests/Flight/Check.swift "$d/Checks/"
-cp iOS/App/{App,Brain,OnPhonePage,RouterSetup,RouterModels,YourAIPage,AdvancedPage,RouterPage,MoreOptions,TapReceipt,LiveView,Page,SettingsPage,RelayRoute,HelpPage,BetterVoice,StartAction,FlightGuide,FlightOpening,FlightFault,FaultView,FlightSupport,FlightStyle,OwnerAsk,ScreenPose,StartGate}.swift Tests/Flight/LiveDouble.swift "$d/App/"
+cp iOS/App/{App,Brain,OnPhonePage,RouterSetup,RouterModels,YourAIPage,AdvancedPage,RouterPage,MoreOptions,TapReceipt,LiveView,Page,SettingsPage,RelayRoute,Computer,HelpPage,BetterVoice,StartAction,FlightGuide,FlightOpening,FlightFault,FaultView,FlightSupport,FlightStyle,OwnerAsk,ScreenPose,StartGate}.swift Tests/Flight/LiveDouble.swift "$d/App/"
 cp iOS/App/{CallControl.swift,CallStage.swift,TypingLayout.swift,KeyboardLayouts.json,Voice*.swift,*.metal} "$d/App/"
 sed -n '/^enum SoloPhase /p' iOS/App/Consent.swift > "$d/App/Phase.swift"
 grep -q 'enum SoloPhase' "$d/App/Phase.swift"
@@ -218,7 +218,7 @@ for p in sorted(Path('.').glob('att-*')):
 print('Screenshots', sorted(f.name for f in out.glob('*.png')))
 PY
 if [[ "$result_code" != 0 ]]; then exit "$result_code"; fi
-for state in guest help ways ways-relay connect options local openrouter asking question settings tap target fault report reconnect ready sharing; do
+for state in guest help ways ways-relay computer connect options local openrouter asking question settings tap target fault report reconnect ready sharing; do
     test -s "screenshots/$state.png" || { echo "Missing screenshot: $state" >&2; exit 1; }
 done
 grep -E '^Test Case .* passed|TEST SUCCEEDED|Executed [[:digit:]]+ test|Invalid frame dimension' test-*.log >results.txt

@@ -44,9 +44,12 @@ We don’t know another way in this version. Leave Shadowrocket as it was and Mo
 
 iOS refuses control connections that come from the iPhone itself. Mobile Dive Local works around that on the phone. A relay does it from another computer: the app connects to the relay, and the relay connects back. No VPN starts, and one you already use stays on. Your voice, the screen and the AI don’t go through the relay.
 
-1. On a Mac or Linux computer with Rust, run `cargo run --release` in `Tools/Relay` of this repository. Keep the computer awake.
-2. During setup, choose **Relay on your computer**. Later, open Settings → Connection and turn on **Use a relay**. Enter the computer’s name or address, such as `macbook.local`. Several work too, separated by commas and in order of preference: `macbook.local, macbook.example.ts.net` uses the Mac directly at home and through Tailscale elsewhere.
-3. Tap **Check connection**. The report then says `Route: your relay`.
+1. On a Mac or Linux computer with Rust, run `cargo install --path Tools/Dive` in this repository, then `dive serve`. Keep it running and the computer awake.
+2. During setup, choose **Relay on your computer**. Later, open Settings → Connection and turn on **Use a relay**.
+3. Run `dive pair` on the computer. On a Mac it copies a code, which Universal Clipboard takes to the iPhone. Tap **Paste code**. The code holds the computer’s name and addresses and no secret. You can also type an address, such as `macbook.local`.
+4. Tap **Check connection**. The report then says `Route: your relay`.
+
+`dive pair` finds the computer’s name on the local network and its Tailscale address, so the iPhone uses it directly at home and through Tailscale elsewhere. For other addresses, give them in order of preference: `dive pair --address macbook.local,macbook.example.net`. With several computers, Mobile Dive tries the first one, then the next. Tap one to change the order.
 
 The computer and the iPhone must be able to reach each other. The same Wi-Fi works unless it separates devices, as guest networks do. A private network such as Tailscale also works, with its VPN on. A public server doesn’t work, because it can’t connect to a phone behind a router. iOS still needs Wi-Fi to accept the connection.
 
@@ -54,7 +57,7 @@ The relay connects only to the address a request came from, and only to the port
 
 If the relay stops during a session, control stops too. Mobile Dive doesn’t switch to the local VPN by itself.
 
-On a Mac, a relay that `launchd` starts at login needs its own permission. Allow `dive-relay` when macOS asks, or in System Settings → Privacy & Security → Local Network. Without it the relay prints `No route to host` and the iPhone shows MD-25. A relay started in Terminal doesn’t need this.
+On a Mac, a relay that `launchd` starts at login needs its own permission. Allow `dive` when macOS asks, or in System Settings → Privacy & Security → Local Network. Without it the relay prints `No route to host` and the iPhone shows MD-25. A relay started in Terminal doesn’t need this.
 
 ## Read a report
 
@@ -193,10 +196,10 @@ Mobile Dive couldn’t confirm that Mobile Dive Local is off.
 
 **Your relay didn’t answer**
 
-Mobile Dive found no relay at the address in Settings → Connection.
+Mobile Dive found no relay on the computers in Settings → Connection.
 
-1. Start the relay on your computer and keep that computer awake. A firewall on it may ask to allow `dive-relay`.
-2. Check the address. Both devices need to be on the same network.
+1. Start the relay on your computer and keep that computer awake. A firewall on it may ask to allow `dive`.
+2. Check the computer there. Both devices need to be on the same network.
 3. To use the local VPN instead, turn off Use a relay.
 
 If Local Network is off for Mobile Dive in Settings → Privacy & Security, iOS blocks the connection too. See [Use a relay instead of a VPN](#use-a-relay-instead-of-a-vpn).

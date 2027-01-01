@@ -67,6 +67,7 @@ import Foundation
         try guide()
         ports()
         relays()
+        computers()
         loads()
         try placement()
         await loopback()
@@ -170,20 +171,41 @@ import Foundation
         for bad in ["",":5000","host:","host:0","host:70000","host:x","http://host","a b","[fd7a::1","[fd7a::1]5000","host/path"] {
             check(RelayRoute(bad)==nil,"\(bad) is no address")
         }
-        for text in ["mac","mac:5000","fd7a::1","[fd7a::1]:5000"] {check(RelayRoute(text)?.text==text,"\(text) reads the same")}
-        func list(_ text:String)->[String]? {RelayRoute.list(text)?.map(\.text)}
-        check(list("mac.local, mac.tail.ts.net:5000")==["mac.local","mac.tail.ts.net:5000"],"several, in order")
-        check(list(" a,,b  a\n")==["a","b"] && list("fd7a::1, [fd7a::2]:5000")==["fd7a::1","[fd7a::2]:5000"],"spaces, repeats and IPv6")
-        check(list("")==nil && list(" , ")==nil && list("a, http://b")==nil,"one bad address is reported")
         let store=UserDefaults(suiteName:"flight.relay.test")!
         store.removePersistentDomain(forName:"flight.relay.test")
-        check(!RelayRoute.on(in:store) && RelayRoute.chosen(in:store)==nil,"off at first")
+        check(!RelayRoute.on(in:store) && RelayRoute.chosen(in:store).isEmpty,"off at first")
         check(!RelayRoute.picked(in:store),"setup asks before the first check")
         store.set(false,forKey:RelayRoute.onKey)
         check(RelayRoute.picked(in:store) && !RelayRoute.on(in:store),"the VPN is a choice too")
-        for name in ["a","b","c","b","d","e"] {RelayRoute(name)!.worked(in:store)}
-        check(RelayRoute.known(in:store)==["e","d","b","c"],"the latest ones that worked")
+        let list=[Computer(typed:"mac.local, 100.64.0.1")!,Computer(typed:"box:5000")!]
+        store.set(Computer.data(list),forKey:Computer.key)
+        check(RelayRoute.chosen(in:store).map{"\($0.host) \($0.port)"}==["mac.local 27042","100.64.0.1 27042","box 5000"],"every address of one computer, then the next")
         store.removePersistentDomain(forName:"flight.relay.test")
+    }
+    /// What `dive pair` copies, and how a list of computers grows.
+    static func computers() {
+        func code(_ json:String)->String {
+            "dive2."+Data(json.utf8).base64EncodedString().replacingOccurrences(of:"+",with:"-").replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"=",with:"")
+        }
+        let mac=Computer(code:" "+code(#"{"name":"Ana’s Mac ?>","hosts":["mac.local","100.64.0.1"],"relay":27042,"later":{"a":1}}"#)+"\n")
+        check(mac?.shown=="Ana’s Mac ?>" && mac?.hosts==["mac.local","100.64.0.1"] && mac?.relay==27042,"a code, with an entry from a later version")
+        check(Computer(code:code(#"{"name":"","hosts":["mac.local"]}"#)).map{$0.shown=="mac.local" && $0.relays.isEmpty}==true,"no name and no relay")
+        for bad in ["","mac.local","dive2.","dive2.!!","dive1."+code("{}").dropFirst(6),code("{}"),code(#"{"name":"a","hosts":[],"relay":1}"#),code(#"{"name":"a","hosts":["a b"],"relay":1}"#),
+                    code(#"{"name":"a","hosts":["a"],"relay":0}"#),code(#"{"name":"a","hosts":["a"],"relay":70000}"#),code(#"{"name":"a","hosts":["a","b","c","d","e","f","g"],"relay":1}"#)] {
+            check(Computer(code:bad)==nil,"\(bad) is no code")
+        }
+        check(Computer(typed:" a,,b  A\n")?.hosts==["a","b"] && Computer(typed:"[fd7a::1]:5000")?.relay==5000,"typed: spaces, repeats and IPv6")
+        for bad in [""," , ","a, http://b","a:1, b:2"] {check(Computer(typed:bad)==nil,"\(bad) isn't one computer")}
+        guard let mac else {return}
+        let box=Computer(typed:"box")!
+        var list=Computer.adding(box,to:Computer.adding(mac,to:[]))
+        check(list==[mac,box],"two computers, in order")
+        list=Computer.adding(Computer(typed:"MAC.local, mac.example.net")!,to:list)
+        check(list.count==2 && list[0].id==mac.id && list[0].name==mac.name && list[0].hosts==["mac.local","100.64.0.1","mac.example.net"],"a typed address adds to what the code said")
+        list=Computer.adding(Computer(code:code(#"{"name":"Box","hosts":["box","100.64.0.2"],"relay":5000}"#))!,to:list)
+        check(list.count==2 && list[1].id==box.id && list[1].shown=="Box" && list[1].relay==5000 && list[1].hosts.count==2,"a code takes the place of a typed address")
+        check(Computer.list(Computer.data(list))==list && Computer.list(Data()).isEmpty,"kept as it is")
+        check(Computer.first(list[1],in:list).map(\.shown)==["Box",mac.shown],"another one first")
     }
 
     /// The app can close while Apple's code loads the AI. It tries twice, and again after a restart.

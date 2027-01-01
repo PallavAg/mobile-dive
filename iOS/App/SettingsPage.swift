@@ -115,7 +115,6 @@ struct ConnectionPage: View {
     @State private var removing = false
     @AppStorage(ControlVPN.key) private var switchVPN = ControlVPN.defaultValue
     @AppStorage(RelayRoute.onKey) private var relay = false
-    @AppStorage(RelayRoute.addressKey) private var address = ""
     var body: some View {
         ChoicePage(title: "Connection") {
             FlightSection(footer: paired && !relay ? "Checks use a local VPN, which may disconnect yours." : nil) {
@@ -125,10 +124,9 @@ struct ConnectionPage: View {
                 }
                 step("Setup guide", "list.number", id: "guide", .guide)
             }
-            FlightSection(footer: relay && RelayAddress.wrong(address) ? RelayAddress.hint
-                : "A computer that connects back to this iPhone, so no VPN is needed on it. Both need to reach each other. Separate several with commas, the preferred one first.") {
+            FlightSection(footer: "A computer that connects back to this iPhone, so no VPN is needed on it. Both need to reach each other.") {
                 Switch(title: "Use a relay", icon: "desktopcomputer", on: $relay)
-                if relay { RelayAddress(address: $address) }
+                if relay { RelayComputers() }
             }
             if !relay {
                 FlightSection(footer: "For calls that start outside the app. Off, they fail while another VPN is on.") {
@@ -155,22 +153,77 @@ struct ConnectionPage: View {
     }
 }
 
-/// Where the relay is, in Settings and during setup.
-struct RelayAddress: View {
-    static let hint: LocalizedStringKey = "That isn’t a name or address. Add a port after a colon if it isn’t 27042."
-    static func wrong(_ address: String) -> Bool { !address.isEmpty && RelayRoute.list(address) == nil }
-    @Binding var address: String
+/// The computers that can be a relay, in Settings and during setup.
+struct RelayComputers: View {
+    @AppStorage(Computer.key) private var saved = Data()
+    @State private var typed = ""
+    @State private var wrong = false
+    private var new: Computer? { Computer(typed: typed) }
     var body: some View {
-        TextField("Name or address", text: $address).font(.body.monospaced())
-            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).submitLabel(.done)
-            .padding(.horizontal, 18).padding(.vertical, 14)
-            .accessibilityLabel("Relay address").accessibilityIdentifier("relay.address")
-        let listed = RelayRoute.list(address) ?? []
-        ForEach(RelayRoute.known().filter { known in !listed.contains { $0.text == known } }, id: \.self) { known in
-            Button { address = (listed.map(\.text) + [known]).joined(separator: ", ") } label: { FlightRow(title: LocalizedStringKey(known), icon: "plus") { EmptyView() } }
-                .buttonStyle(RowButton())
+        let list = Computer.list(saved).filter { !$0.relays.isEmpty }
+        ForEach(list) { one in
+            NavigationLink { ComputerPage(id: one.id) } label: {
+                FlightRow(title: "\(one.shown)", note: list.count > 1 && one == list[0] ? "Tried first" : nil, icon: "desktopcomputer") { RowArrow() }
+            }
+            .buttonStyle(RowButton()).accessibilityIdentifier("relay.computer")
+        }
+        Button(action: paste) {
+            FlightRow(title: "Paste code", note: wrong ? "That isn’t a code for a relay. Copy it again with dive pair." : "From dive pair on the computer", icon: "doc.on.clipboard")
+        }
+        .buttonStyle(RowButton()).accessibilityIdentifier("relay.paste")
+        HStack(spacing: 12) {
+            TextField("Or type its name or address", text: $typed)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).submitLabel(.done).onSubmit(add)
+                .accessibilityLabel("Relay address").accessibilityIdentifier("relay.address")
+            if !typed.isEmpty {
+                Button("Add", action: add).fontWeight(.medium).disabled(new == nil).accessibilityIdentifier("relay.add")
+            }
+        }
+        .padding(.leading, 54).padding(.trailing, 18).frame(minHeight: 54)
+    }
+    private func add() {
+        guard let new else { return }
+        save(new); typed = ""
+    }
+    private func paste() {
+        guard let text = UIPasteboard.general.string, let new = Computer(code: text), new.relay != nil else { wrong = true; return }
+        save(new); wrong = false
+    }
+    private func save(_ new: Computer) { saved = Computer.data(Computer.adding(new, to: Computer.list(saved))) }
+}
+
+/// One computer, wherever it is used.
+struct ComputerPage: View {
+    let id: UUID
+    @AppStorage(Computer.key) private var saved = Data()
+    @Environment(\.dismiss) private var dismiss
+    @State private var removing = false
+    var body: some View {
+        let list = Computer.list(saved)
+        ChoicePage(title: "Computer") {
+            if let one = list.first(where: { $0.id == id }) {
+                FlightSection(title: "\(one.shown)", footer: one.hosts.count > 1 ? "Mobile Dive tries these in order." : nil, inset: 18) {
+                    ForEach(one.hosts, id: \.self) { host in
+                        FlightRow(title: "\(host)").textSelection(.enabled)
+                    }
+                }
+                FlightSection {
+                    if one != list[0] {
+                        Button { save(Computer.first(one, in: list)) } label: { FlightRow(title: "Try this computer first", icon: "arrow.up.to.line") }
+                            .buttonStyle(RowButton()).accessibilityIdentifier("computer.first")
+                    }
+                    Button { removing = true } label: { FlightRow(title: "Remove", icon: "trash").foregroundStyle(FlightPalette.stop) }
+                        .buttonStyle(RowButton()).accessibilityIdentifier("computer.remove")
+                        .confirmationDialog("Remove this computer?", isPresented: $removing, titleVisibility: .visible) {
+                            Button("Remove", role: .destructive) { dismiss(); save(list.filter { $0.id != id }) }
+                        } message: {
+                            Text("To use it again, paste its code or type its address.")
+                        }
+                }
+            }
         }
     }
+    private func save(_ list: [Computer]) { saved = Computer.data(list) }
 }
 
 private struct KeyboardChoice: View {
