@@ -42,7 +42,7 @@ Skydive asks before some steps, such as changing a VPN, and normally only you ca
 - **From a shell:** `dive ask` prints the question and ends with exit code 3. `dive answer yes` or `dive answer no` decides, goes on with the same task and prints the rest.
 - **Through the Agent Client Protocol:** the app gets a permission request. An app that is set to approve everything by itself then also approves these.
 
-Skydive can still refuse a step, whatever the answer.
+Skydive can still refuse a step, whatever the answer. Choosing another computer under Settings → Agents turns this and **Let agents start calls** off again.
 
 ## What an agent can’t do
 

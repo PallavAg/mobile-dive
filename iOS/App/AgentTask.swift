@@ -72,6 +72,13 @@ enum AgentVault {
         return AgentCode(computer: one, secret: secret)
     }
 
+    /// Another computer doesn't inherit what the owner allowed the last one.
+    static func choose(_ id: UUID?, in store: UserDefaults = .standard) {
+        guard store.string(forKey: key) != id?.uuidString else { return }
+        store.set(id?.uuidString, forKey: key)
+        for allowed in [AgentChoice.startsKey, AgentChoice.answersKey] { store.removeObject(forKey: allowed) }
+    }
+
     /// Takes a pasted code, and turns on only what the page is for. False when it
     /// offers something else.
     static func take(_ text: String, forAgents: Bool, in store: UserDefaults = .standard) -> Bool {
@@ -81,16 +88,16 @@ enum AgentVault {
         guard let id = list.first(where: { $0.hosts.contains(new.hosts[0]) })?.id else { return false }
         if let secret {
             // Another computer under the same address doesn't take over by itself.
-            if !forAgents, store.string(forKey: key) == id.uuidString, self.secret(id) != secret { store.removeObject(forKey: key) }
+            if !forAgents, store.string(forKey: key) == id.uuidString, self.secret(id) != secret { choose(nil, in: store) }
             guard save(secret, id) else { return false }
         }
         store.set(Computer.data(list), forKey: Computer.key)
-        if forAgents { store.set(id.uuidString, forKey: key); store.set(true, forKey: AgentChoice.key) }
+        if forAgents { choose(id, in: store); store.set(true, forKey: AgentChoice.key) }
         return true
     }
     static func remove(_ id: UUID, in store: UserDefaults = .standard) {
         SecItemDelete(query(id) as CFDictionary)
-        if store.string(forKey: key) == id.uuidString { store.removeObject(forKey: key) }
+        if store.string(forKey: key) == id.uuidString { choose(nil, in: store) }
         store.set(Computer.data(Computer.all(in: store).filter { $0.id != id }), forKey: Computer.key)
     }
 }
@@ -115,7 +122,10 @@ struct AgentTurn {
     static func words(_ task: String, decides: Bool = false) -> String? {
         let task = task.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !task.isEmpty, task.utf8.count <= longest else { return nil }
-        return task + "\n\n(Written by a coding agent that works for me and can't see the screen. When everything is finished, answer once with \"Done:\" and what you did and see. If you can't finish, answer with \"Stuck:\" and why.\(decides ? " I let this agent decide for me during its tasks. When a step needs my yes, ask for a confirmation. The agent answers it, and its answer counts as mine." : ""))"
+        return task + "\n\n(Written by a coding agent that works for me and can't see the screen. When everything is finished, answer once with \"Done:\" and what you did and see. If you can't finish, answer with \"Stuck:\" and why.\(decides ? " I let this agent decide for me during its tasks. When a step needs my yes, ask for a confirmation. If you have none, answer with \"To agent:\" and one question, then wait. The agent's answer counts as mine." : ""))"
+    }
+    static func answer(_ yes: Bool) -> String {
+        (yes ? "Yes, do it." : "No, don't do that.") + "\n\n(The coding agent's answer, which counts as mine. Go on with its task, and end with \"Done:\" or \"Stuck:\" as before.)"
     }
     static func more(_ text: String) -> String? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)

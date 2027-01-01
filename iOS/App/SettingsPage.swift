@@ -220,7 +220,7 @@ struct ComputerPage: View {
                         }).accessibilityIdentifier("computer.relay")
                     }
                     if one.agent != nil {
-                        Switch(title: "Take tasks from it", icon: "terminal", on: Binding { chosen == id.uuidString } set: { chosen = $0 ? id.uuidString : "" })
+                        Switch(title: "Take tasks from it", icon: "terminal", on: Binding { chosen == id.uuidString } set: { AgentVault.choose($0 ? id : nil) })
                             .accessibilityIdentifier("computer.agents")
                     }
                 }

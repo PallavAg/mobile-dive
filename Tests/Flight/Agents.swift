@@ -177,6 +177,29 @@ import Foundation
         acp.waitUntilExit()
         precondition(talk.contains("Done: left off") && decided==[true,false],talk)
 
+        // Skydive may write its question to the agent instead.
+        let before=decided.count
+        func writes(_ words:String) {
+            let count=tasks.count
+            Task {
+                while tasks.count==count {try? await Task.sleep(for:.milliseconds(20))}
+                busy=ProcessInfo.processInfo.systemUptime;link.said(words)
+            }
+        }
+        writes("To agent: May I pay $12?")
+        r=try await run(["ask","buy the mug"])
+        precondition(r.code==3 && r.out.contains("Skydive asks: May I pay $12?"),r.out)
+        answer(["Done: it is paid"])
+        r=try await run(["answer","yes"])
+        precondition(r.code==0 && r.out=="Done: it is paid\n" && tasks.last!.hasPrefix("Yes, do it.") && decided.count==before,r.out)
+        // It went on by itself, so there is nothing left to answer.
+        writes("To agent: Shall I?")
+        r=try await run(["ask","buy another"])
+        precondition(r.code==3,r.out)
+        link.said("Done: I left it")
+        try await Task.sleep(for:.seconds(2))
+        r=try await run(["answer","yes"])
+        precondition(r.code==1 && tasks.last!.hasPrefix("buy another"),r.out)
         // Hanging up ends a task that is running.
         Task {try? await Task.sleep(for:.seconds(1));link.said("To agent: I had to go");link.close()}
         r=try await run(["ask","something long"])

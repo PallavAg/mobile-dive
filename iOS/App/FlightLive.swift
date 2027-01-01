@@ -889,6 +889,8 @@ import AVFAudio
             agents?.close();agents=nil
             return
         }
+        // The owner may have chosen another computer since.
+        if let old=agents,old.code != code {old.close();agents=nil}
         guard agents==nil else {return}
         let next=AgentLink(code)
         next.onStart={ [weak self] in
@@ -904,6 +906,22 @@ import AVFAudio
         next.onHangup={ [weak self] in if let self,self.byAgent {self.stop()} }
         agents=next
         next.start()
+    }
+    /// A call that an agent cancels may leave iOS's sharing panel open, or about to
+    /// open, with nobody there to close it.
+    private func closePanel(_ driver:FlightDriver) async {
+        guard driver.pose?.folds != true else {return}
+        var panel=SharePanelTap(at:now),seen=false
+        let end=now+3
+        while now<end {
+            let active=app.applicationState == .active
+            if seen,active {return}
+            if app.applicationState == .inactive {
+                seen=true
+                if panel.due(active:false,at:now) {_=await driver.tapPanel(SharePanelTap.place,before:now+0.5)}
+            }
+            try? await Task.sleep(for:.milliseconds(75))
+        }
     }
     /// The owner allowed this once for all, in Settings > Agents.
     private func acceptPanel(_ id:UUID) async {
@@ -1129,6 +1147,7 @@ import AVFAudio
     private func finish(_ reason:FlightFault?,code:String){
         guard phase != .idle && phase != .stopping else {return}
         let grace=app.beginBackgroundTask(withName:"Close local control")
+        let panel=byAgent && phase == .sharing
         endPickerTime()
         frontWatch?.cancel()
         frontWatch=nil
@@ -1157,7 +1176,7 @@ import AVFAudio
         follow=nil
         status=next==nil ? "":"Trying again…";todo=[]
         ask=nil;desk.withdraw()
-        oldDriver?.stop()
+        if !panel {oldDriver?.stop()}
         retiredReads.merge(oldDriver?.readFailures ?? [:],uniquingKeysWith:+)
         driver=nil;tunnel=nil;capture=nil;connector=nil
         call?.cancel();monitor?.cancel();watchdog?.cancel()
@@ -1182,6 +1201,10 @@ import AVFAudio
                     path?.close()
                     if grace != .invalid { app.endBackgroundTask(grace) }
                 }
+            }
+            if panel,let oldDriver {
+                await closePanel(oldDriver)
+                oldDriver.stop()
             }
             await screen?.stop()
             await activity.end()

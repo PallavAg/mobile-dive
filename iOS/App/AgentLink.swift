@@ -14,12 +14,15 @@ import Network
     /// The agent's answer to a question from `asked`.
     var onAnswer: ((UUID, Bool) -> Void)?
     private var question: UUID?
+    /// When Skydive asked the agent in writing instead, which it does where it finds
+    /// no confirmation of its own.
+    private var wroteAt: Double?
     /// An agent is there to answer, and the owner lets it.
     var decides: Bool { turn != nil && connection != nil && welcome && AgentChoice.answers() }
     /// How long the call stays open for another task.
     var patience = 600.0
     private var live = false
-    private let code: AgentCode
+    let code: AgentCode
     private var work: Task<Void, Never>?
     private var connection: NWConnection?
     private var welcome = false
@@ -72,16 +75,37 @@ import Network
 
     // MARK: What happens on the call
     func said(_ text: String) {
-        if turn != nil, let end = notes.ending(text) { return report(turn?.said(end, at: now)) }
+        if turn != nil, let end = notes.ending(text) { unask(); return report(turn?.said(end, at: now)) }
         guard !notes.take(text, at: now) else { turn?.waits(at: now); return }
+        unask()
         report(turn?.said(text, at: now))
     }
+    /// Skydive went on, so its written question is no longer open.
+    private func unask() {
+        guard wroteAt != nil else { return }
+        wroteAt = nil; question = nil
+        report(turn?.asked(nil, at: now))
+    }
+    private func write(_ yes: Bool) {
+        unask()
+        if unsaid.isEmpty { blockedAt = now }
+        unsaid.append(AgentTurn.answer(yes))
+    }
     func asked(_ words: String?, id: UUID? = nil) {
-        question = id
+        question = id; wroteAt = nil
         report(turn?.asked(words, at: now))
     }
     func tick(busyAt: Double) {
-        if let note = notes.tick(at: now) { unsent = (unsent + [note]).suffix(20); flush() }
+        if let note = notes.tick(at: now) {
+            if decides, note.hasSuffix("?") {
+                question = UUID(); wroteAt = now
+                report(turn?.asked(note, at: now))
+            } else { unsent = (unsent + [note]).suffix(20); flush() }
+        }
+        if let asked = wroteAt {
+            // No answer is a no, as with a confirmation.
+            if busyAt > asked + 1.5 { unask() } else if now - asked > 90 { write(false) }
+        }
         if let next = unsaid.first {
             if onTask?(next) == true {
                 unsaid.removeFirst(); blockedAt = now
@@ -126,7 +150,7 @@ import Network
             guard live, turn == nil, let words = AgentTurn.words(message["text"] as? String ?? "", decides: AgentChoice.answers()) else {
                 return send(["type": "done", "id": id, "reason": "refused", "text": "Mobile Dive can't take this task."])
             }
-            turn = AgentTurn(id: id, at: now)
+            turn = AgentTurn(id: id, at: now); wroteAt = nil
             unsaid = [words]; blockedAt = now
         case "start":
             guard !live else { return send(["type": "call", "on": true]) }
@@ -139,6 +163,7 @@ import Network
             report(turn?.joined(at: now))
         case "answer":
             guard decides, turn?.id == id, let asked = question, message["ask"] as? String == asked.uuidString, let yes = message["yes"] as? Bool else { return }
+            if wroteAt != nil { return write(yes) }
             question = nil
             onAnswer?(asked, yes)
         case "stop":
