@@ -129,20 +129,10 @@ struct ConnectionPage: View {
                 }
                 step("Setup guide", "list.number", id: "guide", .guide)
             }
-            FlightSection(footer: relay && !address.isEmpty && RelayRoute.list(address) == nil ? "That isn’t a name or address. Add a port after a colon if it isn’t 27042."
+            FlightSection(footer: relay && RelayAddress.wrong(address) ? RelayAddress.hint
                 : "A computer that connects back to this iPhone, so no VPN is needed on it. Both need to reach each other. Separate several with commas, the preferred one first.") {
                 Switch(title: "Use a relay", icon: "desktopcomputer", on: $relay)
-                if relay {
-                    TextField("Name or address", text: $address).font(.body.monospaced())
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).submitLabel(.done)
-                        .padding(.horizontal, 18).padding(.vertical, 14)
-                        .accessibilityLabel("Relay address").accessibilityIdentifier("relay.address")
-                    let listed = RelayRoute.list(address) ?? []
-                    ForEach(RelayRoute.known().filter { known in !listed.contains { $0.text == known } }, id: \.self) { known in
-                        Button { address = (listed.map(\.text) + [known]).joined(separator: ", ") } label: { FlightRow(title: LocalizedStringKey(known), icon: "plus") { EmptyView() } }
-                            .buttonStyle(RowButton())
-                    }
-                }
+                if relay { RelayAddress(address: $address) }
             }
             if !relay {
                 FlightSection(footer: "For calls that start outside the app. Off, they fail while another VPN is on.") {
@@ -166,6 +156,24 @@ struct ConnectionPage: View {
     private func step(_ title: LocalizedStringKey, _ icon: String, id: String, _ step: SettingsStep) -> some View {
         Button { go(step) } label: { FlightRow(title: title, icon: icon) { RowArrow() } }
             .buttonStyle(RowButton()).accessibilityIdentifier("flight." + id)
+    }
+}
+
+/// Where the relay is, in Settings and during setup.
+struct RelayAddress: View {
+    static let hint: LocalizedStringKey = "That isn’t a name or address. Add a port after a colon if it isn’t 27042."
+    static func wrong(_ address: String) -> Bool { !address.isEmpty && RelayRoute.list(address) == nil }
+    @Binding var address: String
+    var body: some View {
+        TextField("Name or address", text: $address).font(.body.monospaced())
+            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).submitLabel(.done)
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            .accessibilityLabel("Relay address").accessibilityIdentifier("relay.address")
+        let listed = RelayRoute.list(address) ?? []
+        ForEach(RelayRoute.known().filter { known in !listed.contains { $0.text == known } }, id: \.self) { known in
+            Button { address = (listed.map(\.text) + [known]).joined(separator: ", ") } label: { FlightRow(title: LocalizedStringKey(known), icon: "plus") { EmptyView() } }
+                .buttonStyle(RowButton())
+        }
     }
 }
 

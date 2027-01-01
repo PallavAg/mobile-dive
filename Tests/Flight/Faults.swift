@@ -180,6 +180,9 @@ import Foundation
         let store=UserDefaults(suiteName:"flight.relay.test")!
         store.removePersistentDomain(forName:"flight.relay.test")
         check(!RelayRoute.on(in:store) && RelayRoute.chosen(in:store)==nil,"off at first")
+        check(!RelayRoute.picked(in:store),"setup asks before the first check")
+        store.set(false,forKey:RelayRoute.onKey)
+        check(RelayRoute.picked(in:store) && !RelayRoute.on(in:store),"the VPN is a choice too")
         for name in ["a","b","c","b","d","e"] {RelayRoute(name)!.worked(in:store)}
         check(RelayRoute.known(in:store)==["e","d","b","c"],"the latest ones that worked")
         store.removePersistentDomain(forName:"flight.relay.test")

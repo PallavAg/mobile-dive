@@ -155,6 +155,8 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
         let args = ProcessInfo.processInfo.arguments
         // Each test starts from nothing, whatever ran before it.
         UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        // Whoever paired earlier has also picked between the VPN and a relay.
+        if args.contains("--test-paired") { UserDefaults.standard.set(args.contains("--test-relay"), forKey: RelayRoute.onKey) }
         // Unfinished setup starts a check by itself.
         if args.contains("--test-not-found") { UserDefaults.standard.set(true, forKey: "flight.completedSetup") }
         guard let idx = args.firstIndex(of: "--test-preview"), args.indices.contains(idx + 1) else { return }
