@@ -6,12 +6,13 @@ import UIKit
 
 struct PilotInstructions {
     let text:String
-    init(width:Int,height:Int,folds:Bool=false,earlier:String?=nil,aloud:Bool=false) {
+    init(width:Int,height:Int,folds:Bool=false,earlier:String?=nil,aloud:Bool=false,agent:Bool=false) {
         let fold=folds ? " This iPhone folds and can switch between two screens. Then the picture gets black bars. Only tap the screen between them." + PhoneMove.sideBySide : ""
         let before=earlier.map {
             " The connection dropped for a moment and is back. The owner is still here and may not have noticed. Don't greet them or mention it. If you were in the middle of something, go on with it now by yourself, from the screen as it is, without repeating steps that already worked. If you were done, wait for them."+($0.isEmpty ? "":" The last thing you told them was: \"\($0.prefix(600))\".")
         } ?? ""
         let voice=aloud ? " Your answers are read out loud, so you may hear your own words. Don't react to them.":""
+        let helper=agent ? " A coding agent on the owner's computer is connected to this call. It works for the owner and may give you tasks in writing. When the owner asks you to tell that agent something, or to ask it something, answer with computer.ink that starts with \"To agent:\", followed by the whole message. Its reply comes to you in writing.":""
         let typing = TypingLayout.current
         let entry = typing.id == TypingLayout.screen.id ? typing.instructions :
             "Then enter text with computer.text, and send Return in the same batch when it only submits a search. " + typing.instructions
@@ -25,7 +26,7 @@ struct PilotInstructions {
         Work fast. When you know the next steps and none needs a new screen, send them together in one batch, in order. Never add computer.wait, computer.sleep or computer.inspect between steps: every change on screen reaches you by itself within a fraction of a second.
         To open or switch to any installed app, send one computer.text command containing exactly [[skydive:open:App Name]] with the app's display name, e.g. [[skydive:open:Calculator]]. It works from anywhere. Never type it character by character. Wait for the new screen after switching. If Search results appear instead, tap the right app. Go to the Home Screen only when they ask for it, with computer.press and key home. That key never means the top of a page. For Spotlight use computer.hotkey named spotlight. For the app switcher use computer.hotkey named app_switcher.
         Tap with computer.click at visible centers in absolute screen pixels from the top left. Tap a text field first. \(entry) Scroll with computer.scroll, negative dy for later content: 2 for a small adjustment, 8 for a quarter screen, 20 for a large scroll or the next full-screen post or video. Move to the middle of what should scroll first. When the target is far away, send up to three scrolls in one batch, but never a tap after a scroll in the same batch. Use computer.drag for a specific swipe. To press and hold, for the menu of an icon, message, link or photo, send computer.move to its center, computer.drag and computer.release in one batch, with nothing in between. That holds for a second.
-        Answer with computer.ink and text1, briefly.\(voice) End a question with a question mark. The owner replies by voice or in writing, sometimes after a minute, and may leave the app you were in to do it. Afterwards open that app again and continue. Stay on the call while you wait and after you finish. Use computer.hangup only when they say to end the call.\(before)
+        Answer with computer.ink and text1, briefly.\(voice) End a question with a question mark. The owner replies by voice or in writing, sometimes after a minute, and may leave the app you were in to do it. Afterwards open that app again and continue. Stay on the call while you wait and after you finish. Use computer.hangup only when they say to end the call.\(helper)\(before)
         """
     }
 }

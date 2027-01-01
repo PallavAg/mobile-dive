@@ -9,6 +9,17 @@ import Foundation
         notices.answer("The result is 42")
         try await Task.sleep(for: .milliseconds(100))
         precondition(got == [.answer("The result is 42")])
+        notices.answer("To ag")
+        notices.answer("To agent: rebuild it", quiet: true)
+        try await Task.sleep(for: .milliseconds(60))
+        notices.muted = { true }
+        notices.answer("Done: rebuilt")
+        notices.issue("Skipped")
+        notices.stalled()
+        notices.finish("Connection lost")
+        try await Task.sleep(for: .milliseconds(60))
+        precondition(got.count == 1, "nothing for the owner")
+        notices.muted = { false }
         notices.stalled()
         notices.recovered()
         try await Task.sleep(for: .milliseconds(80))

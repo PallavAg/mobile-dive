@@ -52,6 +52,10 @@ struct SettingsPage: View {
                     FlightRow(title: "Your AI", icon: "sparkles") { RowArrow(value: "\(brain.title)") }
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
+                NavigationLink { ConnectionPage(paired: paired, go: go) } label: { FlightRow(title: "Connection", icon: "antenna.radiowaves.left.and.right") { RowArrow(value: paired ? "Paired" : nil) } }
+                    .buttonStyle(RowButton()).accessibilityIdentifier("settings.connection")
+                NavigationLink { AgentsPage() } label: { FlightRow(title: "Agents", icon: "robot") { RowArrow() } }
+                    .buttonStyle(RowButton()).accessibilityIdentifier("settings.agents")
                 KeyboardChoice()
                 Switch(title: "Speak replies", icon: "speaker.wave.2", on: $speaks).accessibilityIdentifier("flight.speak")
                 if speaks { Switch(title: "Listen while speaking", icon: "ear", on: $listens) }
@@ -64,8 +68,6 @@ struct SettingsPage: View {
                 }
             }
             FlightSection(title: "Help") {
-                NavigationLink { ConnectionPage(paired: paired, go: go) } label: { FlightRow(title: "Connection", icon: "antenna.radiowaves.left.and.right") { RowArrow(value: paired ? "Paired" : nil) } }
-                    .buttonStyle(RowButton()).accessibilityIdentifier("settings.connection")
                 Outside(title: "Fix a problem", icon: "wrench.and.screwdriver", link: FlightFault.guide)
             }
             FlightSection(title: "About") {
@@ -114,17 +116,25 @@ struct ConnectionPage: View {
     let go: (SettingsStep) -> Void
     @State private var removing = false
     @AppStorage(ControlVPN.key) private var switchVPN = ControlVPN.defaultValue
+    @AppStorage(RelayRoute.onKey) private var relay = false
+    @AppStorage(Computer.key) private var computers = Data()
     var body: some View {
         ChoicePage(title: "Connection") {
-            FlightSection(footer: paired ? "Checks use a local VPN, which may disconnect yours." : nil) {
+            FlightSection(footer: paired && !relay ? "Checks use a local VPN, which may disconnect yours." : nil) {
                 if paired {
                     step("Check connection", "checkmark.circle", id: "check", .check)
                     step("Test one tap", "hand.tap", id: "test", .test)
                 }
                 step("Setup guide", "list.number", id: "guide", .guide)
             }
-            FlightSection(footer: "For calls that start outside the app. Off, they fail while another VPN is on.") {
-                Switch(title: "Replace another VPN", icon: "network", on: $switchVPN)
+            FlightSection(footer: "A computer that connects back to this iPhone, so no VPN is needed on it. Both need to reach each other.\(RelayComputers.hint(computers))") {
+                Switch(title: "Use a relay", icon: "point.3.connected.trianglepath.dotted", on: $relay)
+                if relay { RelayComputers() }
+            }
+            if !relay {
+                FlightSection(footer: "For calls that start outside the app. Off, they fail while another VPN is on.") {
+                    Switch(title: "Replace another VPN", icon: "network", on: $switchVPN)
+                }
             }
             if paired {
                 FlightSection(footer: "Pair again if iOS stops accepting this iPhone.") {
@@ -144,6 +154,105 @@ struct ConnectionPage: View {
         Button { go(step) } label: { FlightRow(title: title, icon: icon) { RowArrow() } }
             .buttonStyle(RowButton()).accessibilityIdentifier("flight." + id)
     }
+}
+
+/// The computers that can be a relay, in Settings and during setup.
+struct RelayComputers: View {
+    /// Only when there is an order.
+    static func hint(_ saved: Data) -> String {
+        Computer.list(saved).filter { !$0.relays.isEmpty }.count > 1 ? " Mobile Dive tries them from the top. Hold and drag one to change the order." : ""
+    }
+    @AppStorage(Computer.key) private var saved = Data()
+    @State private var typed = ""
+    @State private var wrong = false
+    private var new: Computer? { Computer(typed: typed) }
+    var body: some View {
+        let list = Computer.list(saved).filter { $0.relay != nil }
+        if !list.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(list) { one in
+                    NavigationLink { ComputerPage(id: one.id) } label: {
+                        FlightRow(title: "\(one.shown)", note: one.relays.isEmpty ? "Not used" : nil, icon: "desktopcomputer") { RowArrow() }
+                    }
+                    .buttonStyle(RowButton()).accessibilityIdentifier("relay.computer")
+                    .overlay(alignment: .top) {
+                        if one != list[0] { Rectangle().fill(FlightPalette.line).frame(height: 0.7).padding(.leading, 54) }
+                    }
+                }
+                .reorderable()
+            }
+            .reorderContainer(for: Computer.self, isEnabled: list.count > 1) { move in
+                var place: UUID?
+                if case .before(let id) = move.destination.position { place = id }
+                saved = Computer.data(Computer.moving(move.sources, before: place, in: Computer.list(saved)))
+            }
+        }
+        Button(action: paste) {
+            FlightRow(title: "Paste code", note: wrong ? "That isn’t a code for a relay. Copy it again with dive pair." : "From dive pair on the computer", icon: "doc.on.clipboard")
+        }
+        .buttonStyle(RowButton()).accessibilityIdentifier("relay.paste")
+        HStack(spacing: 12) {
+            TextField("Or type its name or address", text: $typed)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).submitLabel(.done).onSubmit(add)
+                .accessibilityLabel("Relay address").accessibilityIdentifier("relay.address")
+            if !typed.isEmpty {
+                Button("Add", action: add).fontWeight(.medium).disabled(new == nil).accessibilityIdentifier("relay.add")
+            }
+        }
+        .padding(.leading, 54).padding(.trailing, 18).frame(minHeight: 54)
+    }
+    private func add() {
+        guard let new else { return }
+        saved = Computer.data(Computer.adding(new, to: Computer.list(saved))); typed = ""
+    }
+    private func paste() {
+        guard let text = UIPasteboard.general.string, AgentVault.take(text, forAgents: false) else { wrong = true; return }
+        // With agents in it, it also opens a way in.
+        if AgentCode.secret(in: text) != nil { UIPasteboard.general.items = [] }
+        wrong = false
+    }
+}
+
+/// One computer, wherever it is used.
+struct ComputerPage: View {
+    let id: UUID
+    @AppStorage(Computer.key) private var saved = Data()
+    @AppStorage(AgentVault.key) private var chosen = ""
+    @Environment(\.dismiss) private var dismiss
+    @State private var removing = false
+    var body: some View {
+        let list = Computer.list(saved)
+        ChoicePage(title: "Computer") {
+            if let one = list.first(where: { $0.id == id }) {
+                FlightSection(title: one.name.isEmpty ? nil : "\(one.name)", footer: one.hosts.count > 1 ? "Mobile Dive tries these in order." : nil, inset: 18) {
+                    ForEach(one.hosts, id: \.self) { host in
+                        FlightRow(title: "\(host)").textSelection(.enabled)
+                    }
+                }
+                FlightSection(footer: one.agent == nil ? nil : "One computer at a time can give tasks.") {
+                    if one.relay != nil {
+                        Switch(title: "Use as a relay", icon: "point.3.connected.trianglepath.dotted", on: Binding { one.relayOff != true } set: { on in
+                            save(list.map { $0.id == id ? $0.relaying(on) : $0 })
+                        }).accessibilityIdentifier("computer.relay")
+                    }
+                    if one.agent != nil {
+                        Switch(title: "Take tasks from it", icon: "checklist", on: Binding { chosen == id.uuidString } set: { chosen = $0 ? id.uuidString : "" })
+                            .accessibilityIdentifier("computer.agents")
+                    }
+                }
+                FlightSection {
+                    Button { removing = true } label: { FlightRow(title: "Remove", icon: "trash").foregroundStyle(FlightPalette.stop) }
+                        .buttonStyle(RowButton()).accessibilityIdentifier("computer.remove")
+                        .confirmationDialog("Remove this computer?", isPresented: $removing, titleVisibility: .visible) {
+                            Button("Remove", role: .destructive) { dismiss(); AgentVault.remove(id) }
+                        } message: {
+                            Text(one.relay != nil && one.agent != nil ? "This removes it as a relay and for agents. To use it again, paste its code." : "To use it again, paste its code or type its address.")
+                        }
+                }
+            }
+        }
+    }
+    private func save(_ list: [Computer]) { saved = Computer.data(list) }
 }
 
 private struct KeyboardChoice: View {

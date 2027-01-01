@@ -12,6 +12,8 @@ enum SessionStep: Equatable { case failed, success, review }
     enum Event: Equatable {
         case answer(String), issue(String)
     }
+    /// An agent is at work and hears everything itself. Nothing is for the owner then.
+    var muted: () -> Bool = { false }
     private let post: (Event) -> Void
     private let delay: Duration
     private let retryDelay: Duration
@@ -30,7 +32,13 @@ enum SessionStep: Equatable { case failed, success, review }
         self.post = post
     }
 
-    func answer(_ raw: String) {
+    /// `quiet`: it is meant for an agent on the owner's computer, not for them.
+    func answer(_ raw: String, quiet: Bool = false) {
+        guard !quiet, !muted() else {
+            // The first letters of it may be waiting.
+            queued?.cancel(); pending = nil
+            return recovered()
+        }
         let value = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(420))
         guard !value.isEmpty else { return }
         recovered()
@@ -68,6 +76,7 @@ enum SessionStep: Equatable { case failed, success, review }
     func issue(_ text: String) {
         trouble?.cancel()
         trouble = nil
+        guard !muted() else { return }
         let now=ProcessInfo.processInfo.systemUptime
         guard !warned, lastIssue.map({now-$0 >= 60}) ?? true else { return }
         lastIssue=now
@@ -77,7 +86,7 @@ enum SessionStep: Equatable { case failed, success, review }
     func finish(_ reason: String?) {
         recovered()
         flush()
-        if let reason, !reason.isEmpty { post(.issue(reason)) }
+        if let reason, !reason.isEmpty, !muted() { post(.issue(reason)) }
         delivered = nil
         lastIssue = nil
         reportedOutage = false

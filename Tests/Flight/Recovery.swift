@@ -46,6 +46,8 @@ class Feed {
     var monitor:Task<Void,Never>?, pending=false,arriving=0.0,recovery=ControlRecovery(),recoveryCount=0,messages=[SessionNotices.Event]()
     lazy var notices=SessionNotices{self.messages.append($0)}
     var healedAt=0.0,ask:Int?,voice=Voice(),controls=Controls(),level:Float=0,askedAt=0.0,renewedAt=0.0
+    struct Agents {var holds=false}
+    var agents:Agents?
     /// The clock moves in steps, and says when the call was found forgotten.
     func quiet(from start:Double,to end:Double,_ each:(Double)->Void={_ in})->Double? {
         askedAt=start;renewedAt=start

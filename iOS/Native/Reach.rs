@@ -16,9 +16,10 @@ use idevice::{
 };
 use std::{
     collections::VecDeque,
+    ffi::{c_char, CStr},
     future::Future,
     io::ErrorKind,
-    net::Ipv4Addr,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     ptr, slice,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -26,10 +27,18 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tokio::{net::TcpStream, task::JoinSet};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    task::JoinSet,
+};
 
 /// The local route's only peer, which is always this phone.
 const PEER: Ipv4Addr = Ipv4Addr::new(10, 7, 0, 1);
+/// A computer the owner chose, which connects back to this phone. See
+/// Tools/Dive for what it is asked and how it answers.
+static RELAY: Mutex<Option<SocketAddr>> = Mutex::new(None);
+const MAGIC: &[u8; 5] = b"DIVE\x01";
 const LOWEST: u16 = 49152;
 const LOCKDOWN: u16 = 62078;
 
@@ -183,17 +192,63 @@ impl Walk {
     }
 }
 
-async fn dial(ip: Ipv4Addr, port: u16) -> Result<TcpStream, i32> {
-    TcpStream::connect((ip, port)).await.map_err(|e| socket_cause(&e))
+/// How a connection gets from this phone back to itself.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Route {
+    Direct(Ipv4Addr),
+    Relay(SocketAddr),
+}
+impl From<Ipv4Addr> for Route {
+    fn from(ip: Ipv4Addr) -> Self {
+        Self::Direct(ip)
+    }
+}
+impl Route {
+    fn chosen() -> Self {
+        RELAY.lock().unwrap_or_else(|e| e.into_inner()).map_or(Self::Direct(PEER), Self::Relay)
+    }
+    async fn dial(self, port: u16) -> Result<TcpStream, i32> {
+        let relay = match self {
+            Self::Direct(ip) => return TcpStream::connect((ip, port)).await.map_err(|e| socket_cause(&e)),
+            Self::Relay(relay) => relay,
+        };
+        match ask(relay, port).await {
+            Ok((stream, 0)) => Ok(stream),
+            Ok((_, 1)) => Err(cause::REFUSED),
+            Ok((_, 2)) => Err(cause::TIMEOUT),
+            // Refused and no answer speak of the phone's port. A relay that is
+            // gone itself must not look like either.
+            Err(cause::SOCKETS) => Err(cause::SOCKETS),
+            _ => Err(cause::UNREACHABLE),
+        }
+    }
 }
 
-async fn open(ip: Ipv4Addr, port: u16, file: &[u8], flag: Flag, limits: Limits) -> Result<Link, FlightReach> {
+/// One request to the relay, and its status. An error means the relay itself.
+async fn ask(relay: SocketAddr, port: u16) -> Result<(TcpStream, u8), i32> {
+    let lost = |e: std::io::Error| socket_cause(&e);
+    let mut stream = TcpStream::connect(relay).await.map_err(lost)?;
+    let _ = stream.set_nodelay(true);
+    let mut request = [1u8; 8];
+    request[..5].copy_from_slice(MAGIC);
+    request[6..].copy_from_slice(&port.to_be_bytes());
+    stream.write_all(&request).await.map_err(lost)?;
+    let mut answer = [0u8; 6];
+    stream.read_exact(&mut answer).await.map_err(lost)?;
+    if &answer[..5] != MAGIC {
+        return Err(cause::UNEXPECTED);
+    }
+    Ok((stream, answer[5]))
+}
+
+async fn open(route: impl Into<Route>, port: u16, file: &[u8], flag: Flag, limits: Limits) -> Result<Link, FlightReach> {
+    let route = route.into();
     let mut walk = Walk::new(flag);
     let mut pairing = RpPairingFile::from_bytes(file)
         .ok()
         .filter(|p| p.peer_public_key.is_some())
         .ok_or_else(|| walk.stopped(stage::PAIRING, cause::REJECTED))?;
-    let control = walk.step(stage::DIAL, limits.dial, dial(ip, port)).await?;
+    let control = walk.step(stage::DIAL, limits.dial, route.dial(port)).await?;
     let mut client = RemotePairingClient::new(RpPairingSocket::new(control), LABEL);
     // Only the pairing service answers this. Another listener that happens to
     // hold the port accepts the connection and stays silent.
@@ -212,7 +267,7 @@ async fn open(ip: Ipv4Addr, port: u16, file: &[u8], flag: Flag, limits: Limits) 
             client.create_tcp_listener().await.map_err(|e| service_cause(&e))
         })
         .await?;
-    let stream = walk.step(stage::TUNNEL_DIAL, limits.dial, dial(ip, follow)).await?;
+    let stream = walk.step(stage::TUNNEL_DIAL, limits.dial, route.dial(follow)).await?;
     let tunnel = walk
         .step(stage::TUNNEL, limits.tunnel, async {
             connect_tls_psk_tunnel_native(stream, client.encryption_key()).await.map_err(|e| service_cause(&e))
@@ -289,7 +344,7 @@ pub unsafe extern "C" fn flight_reach_open(
             .build()
             .ok()
             .and_then(|runtime| {
-                on_thread(|| Some(runtime.block_on(open(PEER, port, file, flag, LIMITS)))).map(|r| (runtime, r))
+                on_thread(|| Some(runtime.block_on(open(Route::chosen(), port, file, flag, LIMITS)))).map(|r| (runtime, r))
             });
         match opened {
             Some((runtime, Ok(link))) => {
@@ -321,11 +376,11 @@ enum Answer {
     Nothing,
     Starved,
 }
-async fn knock(ip: Ipv4Addr, port: u16, patience: (Duration, Duration)) -> (u16, Answer) {
-    let stream = match tokio::time::timeout(patience.0, TcpStream::connect((ip, port))).await {
+async fn knock(route: Route, port: u16, patience: (Duration, Duration)) -> (u16, Answer) {
+    let stream = match tokio::time::timeout(patience.0, route.dial(port)).await {
         Ok(Ok(stream)) => stream,
-        Ok(Err(e)) => {
-            return (port, match socket_cause(&e) {
+        Ok(Err(why)) => {
+            return (port, match why {
                 cause::SOCKETS | cause::UNREACHABLE => Answer::Starved,
                 cause::TIMEOUT => Answer::Nothing,
                 _ => Answer::Refused,
@@ -343,7 +398,7 @@ async fn knock(ip: Ipv4Addr, port: u16, patience: (Duration, Duration)) -> (u16,
 /// iOS gives out ports in order from the lowest, so the service is usually near
 /// the start. Stop early when the route has gone or something answers for all.
 async fn sweep(
-    ip: Ipv4Addr,
+    route: impl Into<Route>,
     ports: impl Iterator<Item = u16>,
     flag: Flag,
     limit: Duration,
@@ -351,6 +406,7 @@ async fn sweep(
 ) -> (Option<u16>, FlightSweep) {
     const QUIET: u32 = 64;
     const SILENT: u32 = 48;
+    let route = route.into();
     let began = Instant::now();
     let mut stats = FlightSweep::default();
     let mut waiting: VecDeque<u16> = ports.collect();
@@ -360,7 +416,7 @@ async fn sweep(
     loop {
         while knocks.len() < width {
             let Some(port) = waiting.pop_front() else { break };
-            knocks.spawn(knock(ip, port, patience));
+            knocks.spawn(knock(route, port, patience));
         }
         if flag.raised() || began.elapsed() >= limit {
             break;
@@ -419,11 +475,117 @@ pub unsafe extern "C" fn flight_reach_sweep(
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
         let ports = (LOWEST..=u16::MAX).filter(|p| *p != LOCKDOWN && !skip.contains(p));
         let patience = (Duration::from_millis(1200), Duration::from_millis(2500));
-        Some(runtime.block_on(sweep(PEER, ports, flag, limit, patience)))
+        Some(runtime.block_on(sweep(Route::chosen(), ports, flag, limit, patience)))
     });
     let (found, stats) = result.unwrap_or_default();
     if !out.is_null() {
         unsafe { *out = stats };
     }
     found.unwrap_or(0)
+}
+
+/// Why a relay can't be used. Shared with RelayRoute.swift.
+mod relay {
+    pub const READY: i32 = 0;
+    /// Nothing answers there, or it isn't a relay.
+    pub const ABSENT: i32 = 1;
+    /// It answers, but can't connect back to this phone.
+    pub const ONE_WAY: i32 = 2;
+    pub const CANCELLED: i32 = 3;
+}
+
+/// Ask the relay for a listener of our own and send a random value through. It
+/// arrives only if the relay really returns to this phone.
+async fn returns(relay: SocketAddr) -> i32 {
+    let any: IpAddr = if relay.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };
+    let Ok(listener) = TcpListener::bind((any, 0)).await else { return relay::ONE_WAY };
+    let Ok(here) = listener.local_addr() else { return relay::ONE_WAY };
+    let mut stream = match ask(relay, here.port()).await {
+        Ok((stream, 0)) => stream,
+        Ok(_) => return relay::ONE_WAY,
+        Err(_) => return relay::ABSENT,
+    };
+    let token = uuid::Uuid::new_v4().into_bytes();
+    let passed = async {
+        let (mut ours, _) = listener.accept().await?;
+        stream.write_all(&token).await?;
+        let mut answer = [0u8; 16];
+        ours.read_exact(&mut answer).await?;
+        Ok::<_, std::io::Error>(answer == token)
+    };
+    match tokio::time::timeout(Duration::from_millis(2000), passed).await {
+        Ok(Ok(true)) => relay::READY,
+        _ => relay::ONE_WAY,
+    }
+}
+
+async fn find_relay(host: &str, port: u16, flag: Flag, limit: Duration) -> (i32, Option<SocketAddr>) {
+    let search = async {
+        let Ok(found) = tokio::net::lookup_host((host, port)).await else { return (relay::ABSENT, None) };
+        let mut found: Vec<SocketAddr> = found.collect();
+        found.sort_by_key(|a| a.is_ipv6());
+        let mut result = relay::ABSENT;
+        for address in found.into_iter().take(4) {
+            match tokio::time::timeout(limit, returns(address)).await.unwrap_or(relay::ABSENT) {
+                relay::READY => return (relay::READY, Some(address)),
+                relay::ONE_WAY => result = relay::ONE_WAY,
+                _ => {}
+            }
+        }
+        (result, None)
+    };
+    futures_lite::future::or(
+        async {
+            flag.wait().await;
+            (relay::CANCELLED, None)
+        },
+        async { tokio::time::timeout(limit * 2, search).await.unwrap_or((relay::ABSENT, None)) },
+    )
+    .await
+}
+
+/// The first relay that works, in the owner's order. Each one gets a head start
+/// on the next, so one that is out of reach costs little time.
+async fn find_relays(list: Vec<(String, u16)>, flag: Flag, limit: Duration, head: Duration) -> (i32, Option<SocketAddr>) {
+    let (mut waiting, mut running, mut result) = (list.into_iter(), JoinSet::new(), relay::ABSENT);
+    loop {
+        if let Some((host, port)) = waiting.next() {
+            running.spawn(async move { find_relay(&host, port, flag, limit).await });
+        } else if running.is_empty() {
+            return (result, None);
+        }
+        tokio::select! {
+            Some(done) = running.join_next() => match done {
+                Ok((relay::READY, Some(address))) => return (relay::READY, Some(address)),
+                Ok((relay::CANCELLED, _)) => return (relay::CANCELLED, None),
+                Ok((relay::ONE_WAY, _)) => result = relay::ONE_WAY,
+                _ => {}
+            },
+            _ = tokio::time::sleep(head), if waiting.len() > 0 => {}
+        }
+    }
+}
+
+/// # Safety
+/// `relays` is null or a C string. `stop` is null or outlives this call.
+#[no_mangle]
+pub unsafe extern "C" fn flight_reach_relay(relays: *const c_char, stop: *const u8) -> i32 {
+    let set = |address| *RELAY.lock().unwrap_or_else(|e| e.into_inner()) = address;
+    set(None);
+    if relays.is_null() {
+        return relay::READY;
+    }
+    let Ok(text) = unsafe { CStr::from_ptr(relays) }.to_str() else { return relay::ABSENT };
+    let list = text.lines().filter_map(|line| line.rsplit_once(' ').and_then(|(host, port)| Some((host.to_string(), port.parse().ok()?)))).collect();
+    let flag = Flag(stop as usize);
+    let result = on_thread(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+        let result = runtime.block_on(find_relays(list, flag, Duration::from_millis(4500), Duration::from_secs(1)));
+        // A name lookup can outlast its limit. Don't wait for it.
+        runtime.shutdown_background();
+        Some(result)
+    });
+    let (status, found) = result.unwrap_or((relay::ABSENT, None));
+    set(found);
+    status
 }
