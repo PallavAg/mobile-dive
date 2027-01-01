@@ -33,10 +33,19 @@ iOS cuts the connection of an app that isn’t in front, so a computer has to op
 dive-agent serve --wake "xcrun devicectl device process launch --device <name> <bundle identifier>"
 ```
 
+## Let an agent answer for you
+
+Skydive asks before some steps, such as changing a VPN, and normally only you can answer, on the iPhone. If nobody is there, the answer is no after 90 seconds. Turn on **Let agents answer for you** in Settings → Agents, and the question also goes to the agent whose task is running. You can still answer first. This covers every question Skydive asks during that task, also about deleting, sending or paying, so leave it off unless you trust the agent with that.
+
+- **From a shell:** `dive-agent ask` prints the question and ends with exit code 3. `dive-agent answer yes` or `dive-agent answer no` decides, goes on with the same task and prints the rest.
+- **Through the Agent Client Protocol:** the app gets a permission request. An app that is set to approve everything by itself then also approves these.
+
+Skydive can still refuse a step, whatever the answer.
+
 ## What an agent can’t do
 
 - Start a call or share the screen, unless you turned that on.
-- Answer when Skydive asks you to confirm something, such as a payment. The question stays on the iPhone.
+- Answer when Skydive asks you to confirm something, such as a payment, unless you turned that on. Otherwise the question stays on the iPhone.
 - Connect without the code. The phone accepts only the computer whose certificate is in it, and the computer accepts only a phone with its token, over TLS 1.3. The code is in the iPhone’s Keychain and in `~/.config/dive-agent` on the computer. To replace it, delete that folder and pair again.
 
 Anyone with the code can give tasks during your calls, so treat it like a password. An agent passes on what it has read, so give tasks only from agents you trust with the phone. Turn off **Let agents give tasks** when you don’t need it.

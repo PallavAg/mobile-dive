@@ -37,6 +37,8 @@ enum Word {
     Cancel,
     /// Another prompt for the same session, which corrects or adds to the task.
     More(Value, String),
+    /// The client's decision about a question from Skydive.
+    Answer(String, bool),
 }
 struct Turn {
     words: mpsc::UnboundedSender<Word>,
@@ -54,9 +56,22 @@ impl Drop for Agent {
 }
 
 impl Agent {
+    /// A reply to `session/request_permission`. Anything but a choice, such as an
+    /// error, leaves the question to the owner.
+    fn answered(&self, message: &Value) {
+        let Some((session, ask)) = message["id"].as_str().and_then(|id| id.split_once('/')) else { return };
+        let yes = match message["result"]["outcome"]["optionId"].as_str() {
+            Some("yes") => true,
+            Some("no") => false,
+            _ => return,
+        };
+        if let Some(turn) = self.turns.get(session) {
+            let _ = turn.words.send(Word::Answer(ask.into(), yes));
+        }
+    }
     fn handle(&mut self, message: Value) {
         let (id, params) = (message["id"].clone(), &message["params"]);
-        let Some(method) = message["method"].as_str() else { return };
+        let Some(method) = message["method"].as_str() else { return self.answered(&message) };
         let reply = match method {
             "initialize" => Ok(json!({
                 "protocolVersion": 1,
@@ -133,6 +148,12 @@ async fn turn(out: mpsc::UnboundedSender<Value>, session: String, mut queue: mps
         let update = json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": format!("{text}\n\n")}});
         let _ = out.send(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": update}}));
     };
+    let permit = |ask: &str, text: &str| {
+        let options = json!([{"optionId": "yes", "name": "Allow", "kind": "allow_once"}, {"optionId": "no", "name": "Don't allow", "kind": "reject_once"}]);
+        let call = json!({"toolCallId": ask, "title": text, "kind": "other", "status": "pending"});
+        let _ = out.send(json!({"jsonrpc": "2.0", "id": format!("{session}/{ask}"), "method": "session/request_permission",
+            "params": {"sessionId": session, "toolCall": call, "options": options}}));
+    };
     loop {
         // Once closed, a late prompt begins a new turn instead of being lost.
         let first = match queue.try_recv() {
@@ -147,7 +168,7 @@ async fn turn(out: mpsc::UnboundedSender<Value>, session: String, mut queue: mps
         };
         let Word::More(id, text) = first else { continue };
         let mut ids = vec![id];
-        let reason = task(&text, &mut ids, &mut queue, &say).await.unwrap_or_else(|e| {
+        let reason = task(&text, &mut ids, &mut queue, &say, &permit).await.unwrap_or_else(|e| {
             say(&e.to_string());
             "end_turn"
         });
@@ -157,7 +178,13 @@ async fn turn(out: mpsc::UnboundedSender<Value>, session: String, mut queue: mps
     }
 }
 
-async fn task(text: &str, ids: &mut Vec<Value>, queue: &mut mpsc::UnboundedReceiver<Word>, say: &impl Fn(&str)) -> io::Result<&'static str> {
+async fn task(
+    text: &str,
+    ids: &mut Vec<Value>,
+    queue: &mut mpsc::UnboundedReceiver<Word>,
+    say: &impl Fn(&str),
+    permit: &impl Fn(&str, &str),
+) -> io::Result<&'static str> {
     let mut line = Line::connect().await?;
     line.send(&json!({"type": "task", "text": text, "wait": true})).await?;
     let (mut cancelling, mut started, mut open) = (false, false, true);
@@ -176,6 +203,7 @@ async fn task(text: &str, ids: &mut Vec<Value>, queue: &mut mpsc::UnboundedRecei
                         ids.push(id);
                         line.send(&json!({"type": "more", "text": text})).await?;
                     }
+                    Some(Word::Answer(ask, yes)) => line.send(&json!({"type": "answer", "ask": ask, "yes": yes})).await?,
                     None => open = false,
                 }
                 continue;
@@ -192,6 +220,10 @@ async fn task(text: &str, ids: &mut Vec<Value>, queue: &mut mpsc::UnboundedRecei
             Some("said") | Some("queued") => say(text),
             Some("note") => say(&format!("From the owner: {text}")),
             Some("added") if event["ok"] != true => say(text),
+            Some("waiting") if event["ask"].is_string() => {
+                say(&format!("Skydive asks: {text}"));
+                permit(event["ask"].as_str().unwrap_or(""), text);
+            }
             Some("waiting") => say(&format!("Waiting for the owner to answer on the iPhone: {text}")),
             Some("done") => {
                 if !text.is_empty() && !cancelling {

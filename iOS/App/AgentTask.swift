@@ -5,13 +5,16 @@ import Security
 
 /// Tasks from another agent on the owner's computer, see Tools/Agent. Off until
 /// the owner pastes that computer's code. An agent can't start a call, share the
-/// screen or answer a question Skydive asks its owner, unless a second switch lets
-/// it start calls. Then it also shares the screen, always without the microphone.
+/// screen or answer a question Skydive asks its owner, unless the owner turns that
+/// on. A call it starts also shares the screen, always without the microphone. It
+/// answers only what Skydive asks while it works on that agent's own task.
 enum AgentChoice {
     static let key = "flight.agents"
     static let startsKey = "flight.agents.start"
+    static let answersKey = "flight.agents.answer"
     static func on(in store: UserDefaults = .standard) -> Bool { store.bool(forKey: key) }
     static func starts(in store: UserDefaults = .standard) -> Bool { on(in: store) && store.bool(forKey: startsKey) }
+    static func answers(in store: UserDefaults = .standard) -> Bool { on(in: store) && store.bool(forKey: answersKey) }
 }
 
 /// The button in iOS's sharing panel, for a call that an agent starts.
@@ -90,10 +93,11 @@ struct AgentTurn {
 
     init(id: UInt64, at time: Double) { self.id = id; began = time; busy = time }
 
-    static func words(_ task: String) -> String? {
+    /// `decides`: the owner lets this agent answer for them.
+    static func words(_ task: String, decides: Bool = false) -> String? {
         let task = task.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !task.isEmpty, task.utf8.count <= longest else { return nil }
-        return task + "\n\n(Written by a coding agent that works for me and can't see the screen. When everything is finished, answer once with \"Done:\" and what you did and see. If you can't finish, answer with \"Stuck:\" and why.)"
+        return task + "\n\n(Written by a coding agent that works for me and can't see the screen. When everything is finished, answer once with \"Done:\" and what you did and see. If you can't finish, answer with \"Stuck:\" and why.\(decides ? " I let this agent decide for me during its tasks. When a step needs my yes, ask for a confirmation. The agent answers it, and its answer counts as mine." : ""))"
     }
     static func more(_ text: String) -> String? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -165,6 +169,12 @@ struct AgentNotes {
             return answer[found.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: "*_ ").union(.whitespacesAndNewlines))
         }
         return nil
+    }
+    /// The end of a task, which Skydive sometimes addresses to the agent as well.
+    mutating func ending(_ answer: String) -> String? {
+        guard let text = Self.text(answer), AgentTurn.marked(text) else { return nil }
+        pending = nil
+        return text
     }
     /// True when the answer was for the agent and not about its task.
     mutating func take(_ answer: String, at time: Double) -> Bool {

@@ -6,13 +6,13 @@ import UIKit
 
 struct PilotInstructions {
     let text:String
-    init(width:Int,height:Int,folds:Bool=false,earlier:String?=nil,aloud:Bool=false,agent:Bool=false) {
+    init(width:Int,height:Int,folds:Bool=false,earlier:String?=nil,aloud:Bool=false,agent:Bool=false,decides:Bool=false) {
         let fold=folds ? " This iPhone folds and can switch between two screens. Then the picture gets black bars. Only tap the screen between them." + PhoneMove.sideBySide : ""
         let before=earlier.map {
             " The connection dropped for a moment and is back. The owner is still here and may not have noticed. Don't greet them or mention it. If you were in the middle of something, go on with it now by yourself, from the screen as it is, without repeating steps that already worked. If you were done, wait for them."+($0.isEmpty ? "":" The last thing you told them was: \"\($0.prefix(600))\".")
         } ?? ""
         let voice=aloud ? " Your answers are read out loud, so you may hear your own words. Don't react to them.":""
-        let helper=agent ? " A coding agent on the owner's computer is connected to this call. It works for the owner and may give you tasks in writing. When the owner asks you to tell that agent something, or to ask it something, answer with computer.ink that starts with \"To agent:\", followed by the whole message. Its reply comes to you in writing.":""
+        let helper=agent ? " A coding agent on the owner's computer is connected to this call. It works for the owner and may give you tasks in writing. When the owner asks you to tell that agent something, or to ask it something, answer with computer.ink that starts with \"To agent:\", followed by the whole message. Its reply comes to you in writing."+(decides ? " The owner lets that agent decide for them during the tasks it gives you. Its answer to computer.confirm is the owner's answer, also for a settings change such as a VPN.":""):""
         let typing = TypingLayout.current
         let entry = typing.id == TypingLayout.screen.id ? typing.instructions :
             "Then enter text with computer.text, and send Return in the same batch when it only submits a search. " + typing.instructions
@@ -469,8 +469,8 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         guard asked?.id==id,asked?.yes==nil else {return}
         asked?.yes=yes
     }
-    /// No step runs while this waits, so nothing on the phone can answer it but
-    /// its owner. No answer is a no.
+    /// No step runs while this waits, so nothing on the screen can answer it. Its
+    /// owner does, or the agent they let decide. No answer is a no.
     private func consent(_ body:[String:Any]) async->Bool {
         let request=OwnerAsk(body)
         events?.asking()

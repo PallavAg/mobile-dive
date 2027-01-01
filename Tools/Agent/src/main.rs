@@ -18,6 +18,8 @@ dive-agent pair [--address A,B] [--port 27043] [--print]
 dive-agent acp                    Agent Client Protocol on stdin and stdout
 dive-agent ask [--wait] \"TASK\"    one task, answers on stdout (--wait also waits for a call)
 dive-agent tell \"TEXT\"            add to or correct the task that is running
+dive-agent answer yes|no          decide what Skydive asks. \"ask\" ends with code 3
+                                  to let you, and this goes on with the same task
 dive-agent inbox [--wait]         what the owner asked Skydive to pass on
 dive-agent hangup                 end the call
 dive-agent status                 whether a call is running on the iPhone";
@@ -48,6 +50,7 @@ async fn main() -> ExitCode {
         ["acp"] => acp::run().await,
         ["ask", task] => return ask(task, wait).await,
         ["tell", text] => tell(json!({"type": "more", "text": text})).await,
+        ["answer", word @ ("yes" | "no")] => return answer(*word == "yes").await,
         ["hangup"] => tell(json!({"type": "hangup"})).await,
         ["inbox"] => inbox(wait).await,
         ["status"] => status().await,
@@ -102,9 +105,21 @@ async fn inbox(wait: bool) -> std::io::Result<()> {
 }
 
 async fn ask(task: &str, wait: bool) -> ExitCode {
+    follow(json!({"type": "task", "text": task, "wait": wait})).await
+}
+/// Goes on with the task of a command that ended with a question.
+async fn answer(yes: bool) -> ExitCode {
+    follow(json!({"type": "answer", "yes": yes})).await
+}
+
+/// Skydive asks something that this agent may decide.
+const QUESTION: u8 = 3;
+
+/// Prints what happens until the task ends or needs a decision.
+async fn follow(first: Value) -> ExitCode {
     let work = async {
         let mut line = hub::Line::connect().await?;
-        line.send(&json!({"type": "task", "text": task, "wait": wait})).await?;
+        line.send(&first).await?;
         loop {
             let event = tokio::select! {
                 event = line.next() => event?,
@@ -120,6 +135,15 @@ async fn ask(task: &str, wait: bool) -> ExitCode {
                 Some("said") => println!("{text}"),
                 Some("queued") => eprintln!("{text}"),
                 Some("note") => println!("From the owner: {text}"),
+                Some("added") if event["ok"] != true => return Err(std::io::Error::other(text.to_string())),
+                // Another program has the task and goes on with it.
+                Some("added") if event["mine"] != true => return Ok(ExitCode::SUCCESS),
+                Some("waiting") if event["ask"].is_string() => {
+                    line.send(&json!({"type": "leave"})).await?;
+                    println!("Skydive asks: {text}");
+                    eprintln!("Decide within a minute with: dive-agent answer yes (or no). That also prints the rest.");
+                    return Ok(ExitCode::from(QUESTION));
+                }
                 Some("waiting") => eprintln!("Waiting for the owner on the iPhone: {text}"),
                 Some("done") => {
                     if !text.is_empty() {

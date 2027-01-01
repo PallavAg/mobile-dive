@@ -128,6 +128,57 @@ import Foundation
         r=try await run(["acp"],input:hello+[prompt,prompt.replacingOccurrences(of:#""id":2"#,with:#""id":3"#)],answers:2)
         precondition(r.out.contains(#""id":2,"jsonrpc""#) && r.out.contains(#""id":3,"jsonrpc""#) && r.out.contains("Done: both"),r.out)
 
+        // Skydive's question goes to the agent only if the owner lets it decide.
+        var decided=[Bool]()
+        link.onAnswer={_,yes in decided.append(yes);link.asked(nil)}
+        UserDefaults.standard.set(true,forKey:AgentChoice.key)
+        defer {for key in [AgentChoice.key,AgentChoice.startsKey,AgentChoice.answersKey] {UserDefaults.standard.removeObject(forKey:key)}}
+        func question(then last:String?) {
+            let count=tasks.count
+            Task {
+                while tasks.count==count {try? await Task.sleep(for:.milliseconds(20))}
+                link.asked("Turn on the VPN?",id:UUID())
+                guard let last else {return}
+                let before=decided.count
+                while decided.count==before {try? await Task.sleep(for:.milliseconds(20))}
+                busy=ProcessInfo.processInfo.systemUptime;link.said(last)
+            }
+        }
+        question(then:nil)
+        r=try await run(["ask","turn on the VPN"],stopAfter:1.5)
+        precondition(r.code==130 && r.out.contains("Waiting for the owner") && !tasks.last!.contains("decide for me"),r.out)
+        r=try await run(["answer","yes"])
+        precondition(r.code==1 && decided.isEmpty,r.out)
+        link.asked(nil)
+        UserDefaults.standard.set(true,forKey:AgentChoice.answersKey)
+        question(then:"To agent: Done: it is on")
+        r=try await run(["ask","turn on the VPN"])
+        precondition(r.code==3 && r.out.contains("Skydive asks: Turn on the VPN?") && tasks.last!.contains("decide for me"),r.out)
+        r=try await run(["answer","yes"])
+        precondition(r.code==0 && r.out=="Done: it is on\n" && decided==[true],r.out)
+        question(then:"Done: left off")
+        let acp=Process(),input=Pipe(),output=Pipe()
+        acp.executableURL=URL(fileURLWithPath:agent);acp.arguments=["acp"];acp.standardInput=input;acp.standardOutput=output
+        try acp.run()
+        for line in hello+[prompt] {input.fileHandleForWriting.write(Data((line+"\n").utf8))}
+        let talk=await Task.detached {
+            var all="",answered=false
+            while !all.contains("stopReason") {
+                let next=output.fileHandleForReading.availableData
+                if next.isEmpty {break}
+                all+=String(decoding:next,as:UTF8.self)
+                if !answered,let ask=all.split(separator:"\n").compactMap({try? JSONSerialization.jsonObject(with:Data($0.utf8)) as? [String:Any]}).first(where:{$0["method"] as? String=="session/request_permission"}) {
+                    answered=true
+                    let reply=try! JSONSerialization.data(withJSONObject:["jsonrpc":"2.0","id":ask["id"]!,"result":["outcome":["outcome":"selected","optionId":"no"]]])
+                    input.fileHandleForWriting.write(reply+Data([10]))
+                }
+            }
+            try? input.fileHandleForWriting.close()
+            return all
+        }.value
+        acp.waitUntilExit()
+        precondition(talk.contains("Done: left off") && decided==[true,false],talk)
+
         // Hanging up ends a task that is running.
         Task {try? await Task.sleep(for:.seconds(1));link.said("To agent: I had to go");link.close()}
         r=try await run(["ask","something long"])
@@ -135,8 +186,6 @@ import Foundation
         clock.cancel()
 
         // Open and not on a call: an agent starts one, if the owner allows that.
-        UserDefaults.standard.set(true,forKey:AgentChoice.key)
-        defer {for key in [AgentChoice.key,AgentChoice.startsKey] {UserDefaults.standard.removeObject(forKey:key)}}
         for allowed in [false,true] {
             UserDefaults.standard.set(allowed,forKey:AgentChoice.startsKey)
             let idle=AgentLink(good)

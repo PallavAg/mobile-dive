@@ -734,9 +734,10 @@ import AVFAudio
         service.onAsk={ [weak self] request in
             guard let self,self.ticket==id,self.phase == .live else {return false}
             self.ask=request
-            self.agents?.asked(request.text)
+            self.agents?.asked(request.text,id:request.id)
             self.speak("Is this OK? "+request.text)
-            if self.app.applicationState != .active,await !self.desk.show(request) {await self.comeForward()}
+            // With an agent to answer, the app under test stays in front.
+            if self.app.applicationState != .active,await !self.desk.show(request),self.agents?.decides != true {await self.comeForward()}
             return self.ticket==id
         }
         service.onAsked={ [weak self] request in
@@ -868,6 +869,12 @@ import AVFAudio
             _=self.session?.say("Stop now, and leave the screen as it is.")
         }
         next.onHangup={ [weak self] in if self?.ticket==id {self?.stop()} }
+        next.onAnswer={ [weak self] question,yes in
+            guard let self,self.ticket==id else {return}
+            self.link?.mark(yes ? "agent-yes":"agent-no")
+            self.choose(question,yes)
+            self.goBack()
+        }
         // Shorter when the owner may not be there.
         next.patience=byAgent ? 180:600
         agents=next

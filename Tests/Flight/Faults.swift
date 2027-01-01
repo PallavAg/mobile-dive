@@ -201,6 +201,7 @@ import Foundation
         check(SharePanelButton.find([("Share Entire Screen",0.5,0.6),("Cancel",0.5,0.9)])==CGPoint(x:0.5,y:0.6) && SharePanelButton.find([("Stop Sharing",0.5,0.6)])==nil,"only the button that shares")
         check(AgentTurn.words("  ")==nil && AgentTurn.words(String(repeating:"x",count:3201))==nil,"no task")
         check(AgentTurn.words(String(repeating:"x",count:3200))!.utf8.count<=4000,"the longest task fits in one message")
+        check(AgentTurn.words(String(repeating:"x",count:3200),decides:true)!.utf8.count<=4000,"and with an agent that decides")
         for (words,end) in [("Done: it is on",true),("**Done:** it is on",true),("All set.\nStuck: no Wi-Fi",true),("Done with the first part",false),("I'm not done: wait",false)] {
             check(AgentTurn.marked(words)==end,words)
         }
@@ -232,6 +233,7 @@ import Foundation
             check(AgentNotes.text(words)==note,"\(words) is \(note ?? "no note")")
         }
         var n=AgentNotes()
+        check(n.ending("To agent: Stuck: please confirm")=="Stuck: please confirm" && n.ending("To agent: rebuild it")==nil,"an end for the agent isn't a note from the owner")
         check(n.take("To agent: re",at:1) && n.take("To agent: rebuild",at:1.3) && n.tick(at:1.5)==nil && n.tick(at:2)=="rebuild","one note once it is written")
         check(n.take("To agent: rebuild",at:2.5) && n.tick(at:4)==nil && !n.take("Done: x",at:5),"not twice")
         check(n.take("To agent: rebuild",at:20) && n.tick(at:21)=="rebuild","the same request later")

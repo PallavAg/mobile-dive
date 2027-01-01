@@ -1,7 +1,8 @@
 import Foundation
 
-/// A step Skydive won't take without its owner's yes. Only a person answers.
-/// Nothing here, on a timer or in a default ever answers yes for them.
+/// A step Skydive won't take without its owner's yes. Only the owner answers, or
+/// an agent they let decide during its own tasks, see AgentChoice. Nothing here, on
+/// a timer or in a default ever answers yes for them.
 struct OwnerAsk: Equatable, Identifiable, Sendable {
     let id: UUID
     /// Skydive's own words, on one line and shortened. Shown, never stored.

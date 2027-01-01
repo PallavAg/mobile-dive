@@ -2,9 +2,11 @@
 //! agents on this computer, which connect to a socket only this user can open.
 //! Every message is one line of JSON.
 //!
-//! To the phone: start, hangup, task (id, text), more (id, text), stop (id).
-//! From the phone: call (on), failed (text), said (id, text), waiting (id, text), note (text), and done
-//! (id, reason, text, and how many additions it took in).
+//! To the phone: start, hangup, task (id, text), more (id, text), stop (id) and
+//! answer (id, ask, yes).
+//! From the phone: call (on), failed (text), said (id, text), waiting (id, text, and
+//! ask when the agent may answer), note (text), and done (id, reason, text, and how
+//! many additions it took in).
 use crate::identity::{folder, Identity};
 use serde_json::{json, Value};
 use std::{
@@ -80,7 +82,14 @@ struct Job {
     added: Vec<String>,
     /// Stays in line when no call can be started.
     wait: bool,
+    /// What Skydive asked and this agent may answer.
+    question: Option<String>,
+    /// A shell command ended to pass the question on. The next one takes over.
+    parked: Option<u64>,
 }
+/// How long a task without an agent waits for one. Skydive takes silence for a no
+/// after 90 seconds.
+const PARKED: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 120 });
 /// How long the phone may be away while a call starts.
 const GONE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 
@@ -167,7 +176,7 @@ impl Hub {
         if let Some(why) = why {
             let _ = client.send(json!({"type": "queued", "text": why}));
         }
-        state.queue.push_back(Job { ticket, client: client.clone(), text, added: Vec::new(), wait });
+        state.queue.push_back(Job { ticket, client: client.clone(), text, added: Vec::new(), wait, question: None, parked: None });
         state.advance();
         if start && !std::mem::replace(&mut state.starting, true) {
             tokio::spawn(self.clone().start());
@@ -195,6 +204,37 @@ impl Hub {
         }
         job.added.push(text);
         Ok(())
+    }
+    /// An agent's yes or no. Without a ticket, for the running task, which the one
+    /// who answers takes over if nobody has it. Returns its ticket then.
+    fn answer(&self, ticket: Option<u64>, message: &Value, client: &Sender) -> Result<Option<u64>, String> {
+        let none = || "Skydive isn't waiting for an answer from you.".to_string();
+        let yes = message["yes"].as_bool().ok_or("Answer yes or no.")?;
+        let mut state = self.state();
+        let phone = state.phone.as_ref().map(|p| p.1.clone()).ok_or_else(none)?;
+        let (id, job) = state.running.as_mut().filter(|(_, job)| ticket.is_none_or(|t| t == job.ticket)).ok_or_else(none)?;
+        // A late answer isn't one to the next question.
+        let question = job.question.take_if(|q| message["ask"].as_str().is_none_or(|ask| ask == q)).ok_or_else(none)?;
+        let _ = phone.send(json!({"type": "answer", "id": *id, "ask": question, "yes": yes}));
+        Ok(job.parked.take().map(|_| {
+            job.client = client.clone();
+            job.ticket
+        }))
+    }
+    /// Keeps a task whose agent left to decide on a question.
+    fn park(&self, ticket: u64) {
+        let mut state = self.state();
+        let mark = state.next();
+        let Some((_, job)) = state.running.as_mut().filter(|(_, job)| job.ticket == ticket) else { return };
+        job.parked = Some(mark);
+        let hub = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(PARKED).await;
+            let left = hub.state().running.as_ref().is_some_and(|(_, job)| job.parked == Some(mark));
+            if left {
+                hub.stop(ticket);
+            }
+        });
     }
     async fn start(self) {
         let why = loop {
@@ -302,11 +342,12 @@ impl Hub {
             let Some(text) = message["text"].as_str() else { return };
             return state.note(text);
         }
-        let Some((id, job)) = &state.running else { return };
+        let Some((id, job)) = &mut state.running else { return };
         if message["id"].as_u64() != Some(*id) {
             return;
         }
         if message["type"] != "done" {
+            job.question = message["ask"].as_str().map(String::from);
             let _ = job.client.send(message);
             return;
         }
@@ -496,6 +537,17 @@ async fn client(mut line: Line, hub: Hub) -> io::Result<()> {
                             let result = hub.add(task, message["text"].as_str().unwrap_or(""));
                             line.send(&json!({"type": "added", "ok": result.is_ok(), "text": result.err()})).await?;
                         }
+                        Some("answer") => {
+                            let result = hub.answer(task, &message, &sender);
+                            let mine = matches!(result, Ok(Some(_)));
+                            if let Ok(Some(id)) = result {
+                                task = Some(id);
+                            }
+                            line.send(&json!({"type": "added", "ok": result.is_ok(), "mine": mine, "text": result.err()})).await?;
+                        }
+                        Some("leave") => if let Some(id) = task.take() {
+                            hub.park(id);
+                        },
                         Some("hangup") => {
                             let ok = hub.hang_up();
                             line.send(&json!({"type": "added", "ok": ok, "text": (!ok).then_some("No call is running.")})).await?;
@@ -695,6 +747,53 @@ mod tests {
         take(&mut goes).await;
         assert_eq!(take(&mut stays).await["type"], "queued");
         assert_eq!(take(&mut goes).await["reason"], "refused");
+    }
+
+    #[tokio::test]
+    async fn an_agent_answers_a_question_about_its_own_task() {
+        let hub = Hub::default();
+        let (mut one, mut shell) = (agent(&hub), agent(&hub));
+        let mut phone = joined(&hub).await;
+        one.send(&json!({"type": "task", "text": "a"})).await.unwrap();
+        let id = take(&mut phone).await["id"].clone();
+        assert_eq!(take(&mut one).await["type"], "started");
+        // The owner keeps this one.
+        phone.send(&json!({"type": "waiting", "id": id, "text": "Pay?"})).await.unwrap();
+        assert!(take(&mut one).await["ask"].is_null());
+        one.send(&json!({"type": "answer", "yes": true})).await.unwrap();
+        assert_eq!(take(&mut one).await["ok"], false);
+        let ask = |which: &str| json!({"type": "waiting", "id": id, "text": "Turn it on?", "ask": which});
+        phone.send(&ask("q1")).await.unwrap();
+        assert_eq!(take(&mut one).await["ask"], "q1");
+        one.send(&json!({"type": "answer", "ask": "q0", "yes": true})).await.unwrap();
+        assert_eq!(take(&mut one).await["ok"], false);
+        one.send(&json!({"type": "answer", "ask": "q1", "yes": false})).await.unwrap();
+        let reply = take(&mut one).await;
+        assert!(reply["ok"] == true && reply["mine"] == false);
+        let answer = take(&mut phone).await;
+        assert!(answer["type"] == "answer" && answer["ask"] == "q1" && answer["yes"] == false);
+        // Once is enough.
+        one.send(&json!({"type": "answer", "yes": true})).await.unwrap();
+        assert_eq!(take(&mut one).await["ok"], false);
+        // A command ends with the question, and the next one takes the task over.
+        phone.send(&ask("q2")).await.unwrap();
+        take(&mut one).await;
+        one.send(&json!({"type": "leave"})).await.unwrap();
+        drop(one);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        shell.send(&json!({"type": "answer", "yes": true})).await.unwrap();
+        assert_eq!(take(&mut shell).await["mine"], true);
+        assert_eq!(take(&mut phone).await["yes"], true);
+        phone.send(&json!({"type": "said", "id": id, "text": "On"})).await.unwrap();
+        assert_eq!(take(&mut shell).await["text"], "On");
+        tokio::time::sleep(PARKED).await;
+        assert!(hub.state().running.is_some());
+        // Nobody came back.
+        phone.send(&ask("q3")).await.unwrap();
+        take(&mut shell).await;
+        shell.send(&json!({"type": "leave"})).await.unwrap();
+        assert_eq!(take(&mut phone).await["type"], "stop");
+        assert!(hub.state().running.is_none());
     }
 
     #[tokio::test]

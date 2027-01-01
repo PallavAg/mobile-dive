@@ -11,6 +11,11 @@ import Network
     /// Starts a call. Returns why it can't.
     var onStart: (() -> String?)?
     var onHangup: (() -> Void)?
+    /// The agent's answer to a question from `asked`.
+    var onAnswer: ((UUID, Bool) -> Void)?
+    private var question: UUID?
+    /// An agent is there to answer, and the owner lets it.
+    var decides: Bool { turn != nil && connection != nil && welcome && AgentChoice.answers() }
     /// How long the call stays open for another task.
     var patience = 600.0
     private var live = false
@@ -67,10 +72,14 @@ import Network
 
     // MARK: What happens on the call
     func said(_ text: String) {
+        if turn != nil, let end = notes.ending(text) { return report(turn?.said(end, at: now)) }
         guard !notes.take(text, at: now) else { turn?.waits(at: now); return }
         report(turn?.said(text, at: now))
     }
-    func asked(_ question: String?) { report(turn?.asked(question, at: now)) }
+    func asked(_ words: String?, id: UUID? = nil) {
+        question = id
+        report(turn?.asked(words, at: now))
+    }
     func tick(busyAt: Double) {
         if let note = notes.tick(at: now) { unsent = (unsent + [note]).suffix(20); flush() }
         if let next = unsaid.first {
@@ -98,7 +107,10 @@ import Network
         for event in events {
             switch event {
             case .said(let text): send(["type": "said", "id": id, "text": text])
-            case .waiting(let text): send(["type": "waiting", "id": id, "text": text])
+            case .waiting(let text):
+                var message: [String: Any] = ["type": "waiting", "id": id, "text": text]
+                if decides, let question { message["ask"] = question.uuidString }
+                send(message)
             case .done(let reason):
                 let text = reason == "silent" ? "Skydive gave no answer." : reason == "timeout" ? "Skydive worked on this for 15 minutes. It may still be going on." : ""
                 end(reason, text)
@@ -111,7 +123,7 @@ import Network
         let id = (message["id"] as? NSNumber)?.uint64Value ?? 0
         switch message["type"] as? String {
         case "task":
-            guard live, turn == nil, let words = AgentTurn.words(message["text"] as? String ?? "") else {
+            guard live, turn == nil, let words = AgentTurn.words(message["text"] as? String ?? "", decides: AgentChoice.answers()) else {
                 return send(["type": "done", "id": id, "reason": "refused", "text": "Mobile Dive can't take this task."])
             }
             turn = AgentTurn(id: id, at: now)
@@ -125,6 +137,10 @@ import Network
             if unsaid.isEmpty { blockedAt = now }
             unsaid.append(words)
             report(turn?.joined(at: now))
+        case "answer":
+            guard decides, turn?.id == id, let asked = question, message["ask"] as? String == asked.uuidString, let yes = message["yes"] as? Bool else { return }
+            question = nil
+            onAnswer?(asked, yes)
         case "stop":
             guard turn?.id == id else { return }
             turn = nil; unsaid = []; usedAt = now
