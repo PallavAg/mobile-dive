@@ -164,6 +164,7 @@ import XCTest
         let app = open("--test-paired", "--test-signed-in")
         button(app, "flight.settings").tap()
         button(app, "settings.brain").tap()
+        button(app, "flight.logout")
         visible(app, "OpenAI hears you and sees your screen.")
         capture(app, "ai-skydive")
         button(app, "ai.mix").tap()
@@ -197,7 +198,7 @@ import XCTest
         capture(app, "ai-advanced-lower")
         app.navigationBars["Advanced"].buttons.firstMatch.tap()
         visible(app, "1 changed")
-        app.navigationBars["Your AI"].buttons.firstMatch.tap()
+        app.navigationBars["AI account"].buttons.firstMatch.tap()
         XCTAssertTrue(button(app, "settings.brain").label.contains("OpenRouter"))
         capture(app, "ai-settings")
     }

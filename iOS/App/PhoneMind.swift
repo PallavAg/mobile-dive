@@ -378,7 +378,7 @@ import DiveMind
     }
     /// It can't be loaded now. A call goes on without it.
     struct Jam: LocalizedError { let cause: String, part: Int?; var errorDescription: String? { "iOS couldn’t open the AI on this iPhone." } }
-    struct Unprepared: LocalizedError { var errorDescription: String? { "iOS has to prepare the AI again. Start it under Settings, Your AI." } }
+    struct Unprepared: LocalizedError { var errorDescription: String? { "iOS has to prepare the AI again. Start it under Settings, AI account." } }
 
     /// Reads the screen while the owner still talks. Never waits for loading.
     func look(_ picture: CGImage?) {

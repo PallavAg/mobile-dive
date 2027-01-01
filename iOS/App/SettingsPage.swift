@@ -25,7 +25,6 @@ struct SettingsPage: View {
     @Environment(\.scenePhase) private var scene
     @State private var microphone = AVAudioApplication.shared.recordPermission
     @State private var alerts: UNAuthorizationStatus?
-    @State private var leaving = false
     @AppStorage(SpeechChoice.speaks) private var speaks = false
     @AppStorage(SpeechChoice.listens) private var listens = true
     /// iOS hasn't asked yet, or hasn't said.
@@ -48,8 +47,8 @@ struct SettingsPage: View {
                 }
             }
             FlightSection {
-                NavigationLink { YourAIPage(brain: brain, use: use) } label: {
-                    FlightRow(title: "Your AI", icon: "sparkles") { RowArrow(value: "\(brain.title)") }
+                NavigationLink { YourAIPage(brain: brain, signedIn: signedIn, use: use, signOut: signOut) } label: {
+                    FlightRow(title: "AI account", icon: "sparkles") { RowArrow(value: "\(brain.title)") }
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
                 KeyboardChoice()
@@ -73,15 +72,6 @@ struct SettingsPage: View {
                 Outside(title: "GitHub", icon: "chevron.left.forwardslash.chevron.right", link: URL(string: "https://github.com/PallavAg/mobile-dive")!)
                 Outside(title: "@pallavmac on X", icon: "at", link: Maker.x)
                 Outside(title: "Buy me a coffee", icon: "cup.and.saucer", link: Maker.coffee)
-            }
-            if signedIn, brain != .phone {
-                FlightSection {
-                    Button { leaving = true } label: { FlightRow(title: "Sign out of \(brain.account)", icon: "rectangle.portrait.and.arrow.right") }
-                        .buttonStyle(RowButton()).accessibilityIdentifier("flight.logout")
-                        .confirmationDialog("Sign out of Mobile Dive?", isPresented: $leaving, titleVisibility: .visible) {
-                            Button("Sign out", role: .destructive, action: signOut)
-                        }
-                }
             }
             Text("Mobile Dive \(Bundle.main.version)\nAn independent app").font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(3)
                 .multilineTextAlignment(.center).frame(maxWidth: .infinity).textSelection(.enabled)
