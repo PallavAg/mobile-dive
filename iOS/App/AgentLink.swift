@@ -26,7 +26,10 @@ import Network
     private var work: Task<Void, Never>?
     private var connection: NWConnection?
     private var welcome = false
-    private var turn: AgentTurn?
+    private var turn: AgentTurn? { didSet { if turn == nil, oldValue != nil { endedAt = now } } }
+    private var endedAt: Double?
+    /// A task runs, or ended so recently that Skydive may still be adding to its answer.
+    var works: Bool { turn != nil || endedAt.map { now - $0 < 3 } ?? false }
     private var usedAt = 0.0
     /// For Skydive, which can't always take a message at once.
     private var unsaid = [String](), blockedAt = 0.0
