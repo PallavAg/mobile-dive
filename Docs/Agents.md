@@ -23,7 +23,7 @@ Then start a call. The phone connects to the computer by itself, and leaves when
 - **To hear from you:** tell Skydive “tell the agent to rebuild the app”. An agent with a running task gets it at once. Otherwise it is kept for the next task or for `dive inbox`. With `--wait`, that command returns as soon as there is something, which can wake an agent.
 - `dive status` says whether a call is running.
 
-Your iPhone shows no notifications and reads nothing out loud for an agent’s task or for what Skydive tells the agent. A question that only you can answer still appears.
+Your iPhone shows no notifications and reads nothing out loud for an agent’s task, a call that an agent started or what Skydive tells the agent. A question that only you can answer still appears.
 
 Skydive does one task at a time, and others wait in line. Nothing that waits survives a restart of `dive serve`. Skydive doesn't say when it is done, so Mobile Dive asks it to begin its last answer with “Done:” or “Stuck:”. Without that, a task ends after 15 seconds of silence. An agent can answer a question from Skydive with its next task.
 
@@ -39,7 +39,7 @@ dive serve --wake "xcrun devicectl device process launch --device <name> <bundle
 
 ## Let an agent answer for you
 
-Skydive asks before some steps, such as changing a VPN, and normally only you can answer, on the iPhone. If nobody is there, the answer is no after 90 seconds. Turn on **Let agents answer for you** in Settings → Agents, and the question also goes to the agent whose task is running. You can still answer first. This covers every question Skydive asks during that task, also about deleting, sending or paying, so leave it off unless you trust the agent with that.
+Skydive asks before some steps, such as changing a VPN, and normally only you can answer, on the iPhone. If nobody is there, the answer is no after 90 seconds. Turn on **Let agents answer for you** in Settings → Agents, and the question also goes to the agent whose task is running. You can still answer first in Mobile Dive, but no notification appears. This covers every question Skydive asks during that task, also about deleting, sending or paying, so leave it off unless you trust the agent with that.
 
 - **From a shell:** `dive ask` prints the question and ends with exit code 3. `dive answer yes` or `dive answer no` decides, goes on with the same task and prints the rest.
 - **Through the Agent Client Protocol:** the app gets a permission request. An app that is set to approve everything by itself then also approves these.
