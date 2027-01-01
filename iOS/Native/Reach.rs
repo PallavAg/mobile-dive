@@ -544,25 +544,52 @@ async fn find_relay(host: &str, port: u16, flag: Flag, limit: Duration) -> (i32,
     .await
 }
 
+/// The first relay that works, in the owner's order. Each one gets a head start
+/// on the next, so one that is out of reach costs little time.
+async fn find_relays(list: Vec<(String, u16)>, flag: Flag, limit: Duration, head: Duration) -> (i32, Option<(usize, SocketAddr)>) {
+    let (mut waiting, mut running, mut result) = (list.into_iter().enumerate(), JoinSet::new(), relay::ABSENT);
+    loop {
+        if let Some((place, (host, port))) = waiting.next() {
+            running.spawn(async move { (place, find_relay(&host, port, flag, limit).await) });
+        } else if running.is_empty() {
+            return (result, None);
+        }
+        tokio::select! {
+            Some(done) = running.join_next() => match done {
+                Ok((place, (relay::READY, Some(address)))) => return (relay::READY, Some((place, address))),
+                Ok((_, (relay::CANCELLED, _))) => return (relay::CANCELLED, None),
+                Ok((_, (relay::ONE_WAY, _))) => result = relay::ONE_WAY,
+                _ => {}
+            },
+            _ = tokio::time::sleep(head), if waiting.len() > 0 => {}
+        }
+    }
+}
+
 /// # Safety
-/// `host` is null or a C string. `stop` as in flight_reach_open.
+/// `relays` is null or a C string. `stop` is null or outlives this call. `used`
+/// is null or writable.
 #[no_mangle]
-pub unsafe extern "C" fn flight_reach_relay(host: *const c_char, port: u16, stop: *const u8) -> i32 {
+pub unsafe extern "C" fn flight_reach_relay(relays: *const c_char, stop: *const u8, used: *mut u32) -> i32 {
     let set = |address| *RELAY.lock().unwrap_or_else(|e| e.into_inner()) = address;
     set(None);
-    if host.is_null() {
+    if relays.is_null() {
         return relay::READY;
     }
-    let Ok(host) = unsafe { CStr::from_ptr(host) }.to_str() else { return relay::ABSENT };
+    let Ok(text) = unsafe { CStr::from_ptr(relays) }.to_str() else { return relay::ABSENT };
+    let list = text.lines().filter_map(|line| line.rsplit_once(' ').and_then(|(host, port)| Some((host.to_string(), port.parse().ok()?)))).collect();
     let flag = Flag(stop as usize);
     let result = on_thread(move || {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
-        let result = runtime.block_on(find_relay(host, port, flag, Duration::from_millis(4500)));
+        let result = runtime.block_on(find_relays(list, flag, Duration::from_millis(4500), Duration::from_secs(1)));
         // A name lookup can outlast its limit. Don't wait for it.
         runtime.shutdown_background();
         Some(result)
     });
-    let (status, address) = result.unwrap_or((relay::ABSENT, None));
-    set(address);
+    let (status, found) = result.unwrap_or((relay::ABSENT, None));
+    if let (Some((place, _)), false) = (found, used.is_null()) {
+        unsafe { *used = place as u32 };
+    }
+    set(found.map(|(_, address)| address));
     status
 }

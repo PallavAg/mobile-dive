@@ -37,7 +37,14 @@ struct RelayRoute: Equatable, Sendable {
     }
 
     static func on(in store: UserDefaults = .standard) -> Bool { store.bool(forKey: onKey) }
-    static func chosen(in store: UserDefaults = .standard) -> Self? { Self(store.string(forKey: addressKey) ?? "") }
+    static func chosen(in store: UserDefaults = .standard) -> [Self]? { list(store.string(forKey: addressKey) ?? "") }
+
+    /// Several relays, the preferred one first. Nil if any of them is no address.
+    static func list(_ text: String) -> [Self]? {
+        let parts = text.split { $0 == "," || $0.isWhitespace }.map { Self(String($0)) }
+        guard !parts.isEmpty, !parts.contains(nil) else { return nil }
+        return parts.compactMap { $0 }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
 
     /// Relays that have worked, latest first, to choose from without typing.
     static func known(in store: UserDefaults = .standard) -> [String] { store.stringArray(forKey: knownKey) ?? [] }

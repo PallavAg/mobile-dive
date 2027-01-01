@@ -45,11 +45,12 @@ uint16_t flight_reach_sweep(const uint16_t *skip, size_t skip_len, uint32_t limi
                             const uint8_t *stop, FlightSweep *out);
 
 // Send every later connection through a relay on another computer, which
-// connects back to this phone (Tools/Relay). A null host goes back to
-// the local route. The relay is used only after a random value has returned to
-// this phone through it.
+// connects back to this phone (Tools/Relay). `relays` has one "host port" a line,
+// the preferred one first. Null goes back to the local route. A relay is used
+// only after a random value has returned to this phone through it. `used` gets its
+// place in the list.
 // Returns 0 ready, 1 no relay there, 2 it can't reach this phone, 3 cancelled.
-int32_t flight_reach_relay(const char *host, uint16_t port, const uint8_t *stop);
+int32_t flight_reach_relay(const char *relays, const uint8_t *stop, uint32_t *used);
 #ifdef __cplusplus
 }
 #endif
