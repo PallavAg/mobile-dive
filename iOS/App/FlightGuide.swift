@@ -183,7 +183,7 @@ struct FlightGuide: View {
         let hint = relay ? RelayComputers.hint(computers).trimmingCharacters(in: .whitespaces) : ""
         return FlightSection(footer: hint.isEmpty ? nil : "\(hint)") {
             way("VPN on this iPhone", "Nothing else to set up. It may disconnect your own VPN.", "network", id: "vpn", relay: false)
-            way("Relay on your computer", "No VPN is added. The computer has to be on and in reach.", "desktopcomputer", id: "relay", relay: true)
+            way("Relay on your computer", "No VPN is added. The computer has to be on and in reach.", "point.3.connected.trianglepath.dotted", id: "relay", relay: true)
             if relay {
                 RelayComputers()
                 Link(destination: FlightFault.relayGuide) { FlightRow(title: "How to start a relay", icon: "book") { RowArrow(leaves: true) } }
