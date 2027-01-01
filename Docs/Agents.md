@@ -20,8 +20,10 @@ Then start a call. The phone connects to the computer by itself, and leaves when
 - **From a shell:** `dive ask "Open Calculator and multiply 47 by 29"`. Answers go to stdout. The exit code is 0 once Skydive has finished. With `--wait` it also waits for you to start a call.
 - **From an app that speaks the [Agent Client Protocol](https://agentclientprotocol.com):** add `dive acp` as an agent. A prompt is a task, answers stream back, and cancelling stops Skydive. A prompt waits up to 30 minutes for a call.
 - **To correct a running task:** `dive tell "Use dark mode instead"`, or a second prompt in the same session.
-- **To hear from you:** tell Skydive “tell the agent to rebuild the app”. You get no notification for what Skydive tells the agent. An agent with a running task gets it at once. Otherwise it is kept for the next task or for `dive inbox`. With `--wait`, that command returns as soon as there is something, which can wake an agent.
+- **To hear from you:** tell Skydive “tell the agent to rebuild the app”. An agent with a running task gets it at once. Otherwise it is kept for the next task or for `dive inbox`. With `--wait`, that command returns as soon as there is something, which can wake an agent.
 - `dive status` says whether a call is running.
+
+Your iPhone shows no notifications and reads nothing out loud for an agent’s task or for what Skydive tells the agent. A question that only you can answer still appears.
 
 Skydive does one task at a time, and others wait in line. Nothing that waits survives a restart of `dive serve`. Skydive doesn't say when it is done, so Mobile Dive asks it to begin its last answer with “Done:” or “Stuck:”. Without that, a task ends after 15 seconds of silence. An agent can answer a question from Skydive with its next task.
 

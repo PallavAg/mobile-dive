@@ -122,6 +122,7 @@ import AVFAudio
     init(){
         controls.publish()
         signedIn=connected
+        notices.muted={ [weak self] in self?.agents?.works==true }
         desk.onChoice={ [weak self] id,yes in self?.choose(id,yes) }
         desk.onReply={ [weak self] words in self?.reply(words) }
         voice.onSpoken={ [weak self] note in
