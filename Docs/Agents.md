@@ -42,7 +42,7 @@ dive serve --wake "xcrun devicectl device process launch --device <name> <bundle
 Skydive asks before some steps, such as changing a VPN, and normally only you can answer, on the iPhone. If nobody is there, the answer is no after 90 seconds. Turn on **Let agents answer for you** in Settings → Agents, and the question also goes to the agent whose task is running. You can still answer first in Mobile Dive, but no notification appears. This covers every question Skydive asks during that task, also about deleting, sending or paying, so leave it off unless you trust the agent with that.
 
 - **From a shell:** `dive ask` prints the question and ends with exit code 3. `dive answer yes` or `dive answer no` decides, goes on with the same task and prints the rest.
-- **Through the Agent Client Protocol:** the app gets a permission request. An app that is set to approve everything by itself then also approves these.
+- **Through the Agent Client Protocol:** the app shows the question with a yes and a no ([elicitation](https://agentclientprotocol.com/protocol/v1/draft/elicitation)). In an app without that, the turn ends with the question. A next prompt of only `yes` or `no` in the same session then decides and goes on with the task. Any other prompt is a no, and is added to the task. It is never a permission request, because some apps approve those by themselves.
 
 Skydive can still refuse a step, whatever the answer. Choosing another computer under Settings → Agents turns this and **Let agents start calls** off again.
 

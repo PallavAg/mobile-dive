@@ -3,7 +3,12 @@
 //! shares the call that is running on the phone.
 use crate::hub::Line;
 use serde_json::{json, Value};
-use std::{collections::HashMap, io, time::Duration};
+use std::{
+    collections::HashMap,
+    io,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     sync::mpsc,
@@ -20,7 +25,7 @@ pub async fn run() -> io::Result<()> {
             }
         }
     });
-    let mut agent = Agent { out, turns: HashMap::new(), sessions: 0 };
+    let mut agent = Agent { out, turns: HashMap::new(), sessions: 0, forms: false };
     while let Some(line) = input.next_line().await? {
         if let Ok(message) = serde_json::from_str::<Value>(&line) {
             agent.handle(message);
@@ -37,17 +42,22 @@ enum Word {
     Cancel,
     /// Another prompt for the same session, which corrects or adds to the task.
     More(Value, String),
-    /// The client's decision about a question from Skydive.
+    /// The decision about a question from Skydive.
     Answer(String, bool),
 }
+/// The question that ended a session's last turn. The next prompt answers it.
+type Question = Arc<Mutex<Option<String>>>;
 struct Turn {
     words: mpsc::UnboundedSender<Word>,
+    question: Question,
     work: tokio::task::JoinHandle<()>,
 }
 struct Agent {
     out: mpsc::UnboundedSender<Value>,
     turns: HashMap<String, Turn>,
     sessions: u64,
+    /// The client can show a question with choices.
+    forms: bool,
 }
 impl Drop for Agent {
     fn drop(&mut self) {
@@ -56,13 +66,14 @@ impl Drop for Agent {
 }
 
 impl Agent {
-    /// A reply to `session/request_permission`. Anything but a choice, such as an
-    /// error, leaves the question to the owner.
+    /// A reply to `elicitation/create`. A question that was closed without a choice
+    /// stays with the owner.
     fn answered(&self, message: &Value) {
         let Some((session, ask)) = message["id"].as_str().and_then(|id| id.split_once('/')) else { return };
-        let yes = match message["result"]["outcome"]["optionId"].as_str() {
-            Some("yes") => true,
-            Some("no") => false,
+        let result = &message["result"];
+        let yes = match result["action"].as_str() {
+            Some("accept") => result["content"]["decision"] == "yes",
+            Some("decline") => false,
             _ => return,
         };
         if let Some(turn) = self.turns.get(session) {
@@ -73,12 +84,15 @@ impl Agent {
         let (id, params) = (message["id"].clone(), &message["params"]);
         let Some(method) = message["method"].as_str() else { return self.answered(&message) };
         let reply = match method {
-            "initialize" => Ok(json!({
-                "protocolVersion": 1,
-                "agentCapabilities": {"loadSession": false, "promptCapabilities": {"image": false, "audio": false, "embeddedContext": true}},
-                "agentInfo": {"name": "skydive-iphone", "title": "Skydive on iPhone", "version": env!("CARGO_PKG_VERSION")},
-                "authMethods": [],
-            })),
+            "initialize" => {
+                self.forms = !params["clientCapabilities"]["elicitation"]["form"].is_null();
+                Ok(json!({
+                    "protocolVersion": 1,
+                    "agentCapabilities": {"loadSession": false, "promptCapabilities": {"image": false, "audio": false, "embeddedContext": true}},
+                    "agentInfo": {"name": "skydive-iphone", "title": "Skydive on iPhone", "version": env!("CARGO_PKG_VERSION")},
+                    "authMethods": [],
+                }))
+            }
             "authenticate" => Ok(json!({})),
             "session/new" => {
                 self.sessions += 1;
@@ -96,13 +110,18 @@ impl Agent {
                 }
                 let (sender, queue) = mpsc::unbounded_channel();
                 let _ = sender.send(word);
-                let work = tokio::spawn(turn(self.out.clone(), session.clone(), queue));
-                self.turns.insert(session, Turn { words: sender, work });
+                let question = self.turns.get(&session).map(|turn| turn.question.clone()).unwrap_or_default();
+                let work = tokio::spawn(turn(self.out.clone(), session.clone(), queue, question.clone(), self.forms));
+                self.turns.insert(session, Turn { words: sender, question, work });
                 return;
             }
             "session/cancel" => {
                 if let Some(turn) = params["sessionId"].as_str().and_then(|session| self.turns.get(session)) {
-                    let _ = turn.words.send(Word::Cancel);
+                    if turn.words.send(Word::Cancel).is_err() {
+                        if let Some(ask) = turn.question.lock().unwrap().take() {
+                            tokio::spawn(drop_task(ask));
+                        }
+                    }
                 }
                 return;
             }
@@ -143,16 +162,20 @@ fn request(prompt: &str) -> &str {
 const PATIENCE: Duration = Duration::from_secs(30 * 60);
 
 /// Runs until no prompt is left. Each one is answered when the task ends.
-async fn turn(out: mpsc::UnboundedSender<Value>, session: String, mut queue: mpsc::UnboundedReceiver<Word>) {
+async fn turn(out: mpsc::UnboundedSender<Value>, session: String, mut queue: mpsc::UnboundedReceiver<Word>, question: Question, forms: bool) {
     let say = |text: &str| {
         let update = json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": format!("{text}\n\n")}});
         let _ = out.send(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": update}}));
     };
-    let permit = |ask: &str, text: &str| {
-        let options = json!([{"optionId": "yes", "name": "Allow", "kind": "allow_once"}, {"optionId": "no", "name": "Don't allow", "kind": "reject_once"}]);
-        let call = json!({"toolCallId": ask, "title": text, "kind": "other", "status": "pending"});
-        let _ = out.send(json!({"jsonrpc": "2.0", "id": format!("{session}/{ask}"), "method": "session/request_permission",
-            "params": {"sessionId": session, "toolCall": call, "options": options}}));
+    // Not a permission request, because an app may approve those by itself.
+    let elicit = |ask: &str, text: &str| {
+        let decision = json!({"type": "string", "title": "Decision", "oneOf": [{"const": "yes", "title": "Yes"}, {"const": "no", "title": "No"}]});
+        forms
+            && out
+                .send(json!({"jsonrpc": "2.0", "id": format!("{session}/{ask}"), "method": "elicitation/create",
+                    "params": {"sessionId": session, "mode": "form", "message": format!("Skydive asks: {text}"),
+                        "requestedSchema": {"type": "object", "properties": {"decision": decision}, "required": ["decision"]}}}))
+                .is_ok()
     };
     loop {
         // Once closed, a late prompt begins a new turn instead of being lost.
@@ -168,7 +191,7 @@ async fn turn(out: mpsc::UnboundedSender<Value>, session: String, mut queue: mps
         };
         let Word::More(id, text) = first else { continue };
         let mut ids = vec![id];
-        let reason = task(&text, &mut ids, &mut queue, &say, &permit).await.unwrap_or_else(|e| {
+        let reason = task(&text, &mut ids, &mut queue, &say, &elicit, &question).await.unwrap_or_else(|e| {
             say(&e.to_string());
             "end_turn"
         });
@@ -178,16 +201,52 @@ async fn turn(out: mpsc::UnboundedSender<Value>, session: String, mut queue: mps
     }
 }
 
+/// An answer is only that one word, so that "yes, but" is never a yes.
+fn decision(text: &str) -> Option<bool> {
+    match text.trim().trim_end_matches(['.', '!']).to_lowercase().as_str() {
+        "yes" => Some(true),
+        "no" => Some(false),
+        _ => None,
+    }
+}
+
+/// Ends a task that waits for an answer.
+async fn drop_task(ask: String) -> io::Result<()> {
+    let mut line = Line::connect().await?;
+    line.send(&json!({"type": "answer", "ask": ask, "yes": false})).await?;
+    if line.next().await?.is_some_and(|event| event["mine"] == true) {
+        line.send(&json!({"type": "stop"})).await?;
+        line.next().await?;
+    }
+    Ok(())
+}
+
 async fn task(
     text: &str,
     ids: &mut Vec<Value>,
     queue: &mut mpsc::UnboundedReceiver<Word>,
     say: &impl Fn(&str),
-    permit: &impl Fn(&str, &str),
+    elicit: &impl Fn(&str, &str) -> bool,
+    question: &Question,
 ) -> io::Result<&'static str> {
     let mut line = Line::connect().await?;
-    line.send(&json!({"type": "task", "text": text, "wait": true})).await?;
+    let (ask, decided) = (question.lock().unwrap().take(), decision(text));
     let (mut cancelling, mut started, mut open) = (false, false, true);
+    if ask.is_some() || decided.is_some() {
+        line.send(&json!({"type": "answer", "ask": ask, "yes": decided == Some(true)})).await?;
+        let event = line.next().await?.ok_or_else(|| io::Error::other("dive serve stopped"))?;
+        started = event["mine"] == true;
+        if decided.is_some() && !started {
+            say(event["text"].as_str().unwrap_or("Passed on. Another program goes on with that task."));
+            return Ok("end_turn");
+        }
+    }
+    // Other words than yes or no are a no, and what to do instead.
+    if !started {
+        line.send(&json!({"type": "task", "text": text, "wait": true})).await?;
+    } else if decided.is_none() {
+        line.send(&json!({"type": "more", "text": text})).await?;
+    }
     let patience = tokio::time::sleep(PATIENCE);
     tokio::pin!(patience);
     loop {
@@ -220,9 +279,15 @@ async fn task(
             Some("said") | Some("queued") => say(text),
             Some("note") => say(&format!("From the owner: {text}")),
             Some("added") if event["ok"] != true => say(text),
-            Some("waiting") if event["ask"].is_string() => {
-                say(&format!("Skydive asks: {text}"));
-                permit(event["ask"].as_str().unwrap_or(""), text);
+            Some("waiting") if event["ask"].is_string() && !cancelling => {
+                if elicit(event["ask"].as_str().unwrap_or(""), text) {
+                    continue;
+                }
+                // Without forms, the next prompt decides.
+                *question.lock().unwrap() = event["ask"].as_str().map(String::from);
+                line.send(&json!({"type": "leave"})).await?;
+                say(&format!("Skydive asks: {text}\n\nThe task waits for a decision. Reply within a minute with only yes or no. Silence is a no."));
+                return Ok("end_turn");
             }
             Some("waiting") => say(&format!("Waiting for the owner to answer on the iPhone: {text}")),
             Some("done") => {
@@ -243,7 +308,7 @@ mod tests {
     #[tokio::test]
     async fn the_first_messages_follow_the_protocol() {
         let (out, mut queue) = mpsc::unbounded_channel();
-        let mut agent = Agent { out, turns: HashMap::new(), sessions: 0 };
+        let mut agent = Agent { out, turns: HashMap::new(), sessions: 0, forms: false };
         agent.handle(json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1}}));
         let answer = queue.recv().await.unwrap();
         assert!(answer["id"] == 0 && answer["result"]["protocolVersion"] == 1);
@@ -254,6 +319,13 @@ mod tests {
         // A notification gets no answer.
         agent.handle(json!({"jsonrpc": "2.0", "method": "unknown"}));
         assert!(queue.try_recv().is_err());
+    }
+
+    #[test]
+    fn only_the_word_itself_decides() {
+        assert!([" Yes.\n", "yes", "YES!"].iter().all(|text| decision(text) == Some(true)));
+        assert!(["no", "No."].iter().all(|text| decision(text) == Some(false)));
+        assert!(["yes, but use the other card", "yes or no?", "", "open Notes"].iter().all(|text| decision(text).is_none()));
     }
 
     #[test]

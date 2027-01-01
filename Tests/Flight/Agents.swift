@@ -154,28 +154,39 @@ import Foundation
         precondition(r.code==3 && r.out.contains("Skydive asks: Turn on the VPN?") && tasks.last!.contains("decide for me"),r.out)
         r=try await run(["answer","yes"])
         precondition(r.code==0 && r.out=="Done: it is on\n" && decided==[true],r.out)
-        question(then:"Done: left off")
-        let acp=Process(),input=Pipe(),output=Pipe()
-        acp.executableURL=URL(fileURLWithPath:agent);acp.arguments=["acp"];acp.standardInput=input;acp.standardOutput=output
-        try acp.run()
-        for line in hello+[prompt] {input.fileHandleForWriting.write(Data((line+"\n").utf8))}
-        let talk=await Task.detached {
-            var all="",answered=false
-            while !all.contains("stopReason") {
-                let next=output.fileHandleForReading.availableData
-                if next.isEmpty {break}
-                all+=String(decoding:next,as:UTF8.self)
-                if !answered,let ask=all.split(separator:"\n").compactMap({try? JSONSerialization.jsonObject(with:Data($0.utf8)) as? [String:Any]}).first(where:{$0["method"] as? String=="session/request_permission"}) {
+        // In an app with forms the question is one of those. Elsewhere it ends the turn,
+        // and the next prompt decides. It is never a permission request.
+        for forms in [true,false] {
+            question(then:"Done: left off")
+            let first=forms ? hello[0].replacingOccurrences(of:#""protocolVersion":1"#,with:#""protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{}}}"#) : hello[0]
+            let next=prompt.replacingOccurrences(of:#""id":2"#,with:#""id":3"#).replacingOccurrences(of:"open two apps",with:"no")
+            let acp=Process(),input=Pipe(),output=Pipe()
+            acp.executableURL=URL(fileURLWithPath:agent);acp.arguments=["acp"];acp.standardInput=input;acp.standardOutput=output
+            try acp.run()
+            for line in [first,hello[1],prompt] {input.fileHandleForWriting.write(Data((line+"\n").utf8))}
+            let talk=await Task.detached {
+                var all="",answered=false
+                while all.components(separatedBy:"stopReason").count<(forms ? 2 : 3) {
+                    let more=output.fileHandleForReading.availableData
+                    if more.isEmpty {break}
+                    all+=String(decoding:more,as:UTF8.self)
+                    if answered {continue}
+                    if forms {
+                        guard let ask=all.split(separator:"\n").compactMap({try? JSONSerialization.jsonObject(with:Data($0.utf8)) as? [String:Any]}).first(where:{$0["method"] as? String=="elicitation/create"}) else {continue}
+                        let reply=try! JSONSerialization.data(withJSONObject:["jsonrpc":"2.0","id":ask["id"]!,"result":["action":"accept","content":["decision":"no"]]])
+                        input.fileHandleForWriting.write(reply+Data([10]))
+                    } else if all.contains("stopReason") {
+                        input.fileHandleForWriting.write(Data((next+"\n").utf8))
+                    } else {continue}
                     answered=true
-                    let reply=try! JSONSerialization.data(withJSONObject:["jsonrpc":"2.0","id":ask["id"]!,"result":["outcome":["outcome":"selected","optionId":"no"]]])
-                    input.fileHandleForWriting.write(reply+Data([10]))
                 }
-            }
-            try? input.fileHandleForWriting.close()
-            return all
-        }.value
-        acp.waitUntilExit()
-        precondition(talk.contains("Done: left off") && decided==[true,false],talk)
+                try? input.fileHandleForWriting.close()
+                return all
+            }.value
+            acp.waitUntilExit()
+            precondition(talk.contains("Skydive asks: Turn on the VPN?") && talk.contains("Done: left off") && !talk.contains("request_permission"),talk)
+            precondition(decided==(forms ? [true,false] : [true,false,false]),talk)
+        }
 
         // Skydive may write its question to the agent instead.
         let before=decided.count
