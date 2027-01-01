@@ -12,7 +12,7 @@
 <img src="Docs/Images/setup.webp" alt="Setup in five pages: start, approve in Settings, prepare, sign in with ChatGPT, done">
 
 1. Start on trusted Wi-Fi with an unlocked iPhone on iOS 27 or later. Tap **Pair this iPhone**, allow Local Network and approve Mobile Dive in Settings → Privacy & Security → Developer Mode. Restart if prompted. [No Developer Mode?](Docs/Troubleshooting.md#no-developer-mode)
-2. Tap **Check connection**. Approve the temporary VPN. If iOS needs Apple’s control files, Mobile Dive downloads 20.5 MB, sends Apple device details to approve them and installs them by itself. Setup tries again on its own when something is only briefly in the way. Use **Test one tap** before signing in.
+2. Choose the VPN on this iPhone or [a relay on your computer](Docs/Troubleshooting.md#use-a-relay-instead-of-a-vpn), then tap **Check connection**. With the VPN, approve it when iOS asks. If iOS needs Apple’s control files, Mobile Dive downloads 20.5 MB, sends Apple device details to approve them and installs them by itself. Setup tries again on its own when something is only briefly in the way. Use **Test one tap** before signing in.
 3. Tap **Sign in with ChatGPT** and use an account with Skydive access. This is an independent, experimental integration. The sign-in may appear as Codex. Only continue if you recognize and accept the request.
 4. Tap **Start Skydive**, enable the microphone, choose **Share Entire Screen** and dismiss the panel. At Home, say “Open Calculator and multiply 47 by 29.” Then try “Now add ten.” Look for 1,363 and then 1,373.
 5. Answer Skydive’s questions by voice, by replying to its notification or in Mobile Dive. Asking for something covers sending, posting or deleting what you named. It should still ask before paying, and only you can allow that.
@@ -48,7 +48,7 @@ Allow optional notifications to see answers and problems while using another app
 
 ## How it works
 
-ScreenCaptureKit captures the screen and microphone. WebRTC connects directly to OpenAI. A temporary local VPN lets the app reach the same phone’s paired developer services. Mobile Dive follows which app is in front while it works and drops actions meant for a previous one. It does not classify page content or filter actions by label. There’s no desktop relay or separate automation app.
+ScreenCaptureKit captures the screen and microphone. WebRTC connects directly to OpenAI. A temporary local VPN lets the app reach the same phone’s paired developer services. Mobile Dive follows which app is in front while it works and drops actions meant for a previous one. It does not classify page content or filter actions by label. No desktop relay or separate automation app is needed. A [relay on your own computer](Docs/Troubleshooting.md#use-a-relay-instead-of-a-vpn) can replace the local VPN if you want to keep another one on.
 
 - **Setup** requires Developer Mode. If it’s missing, waiting to pair in Mobile Dive may make it appear, and pairing with Xcode once is the known way. Recovery worked on a previously prepared phone. First use on a never-paired phone is unverified.
 - **Cellular** needs Airplane Mode for a moment when a session starts, because iOS opens controls only on Wi-Fi or offline. The session keeps working after cellular returns.

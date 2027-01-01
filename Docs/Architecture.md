@@ -16,7 +16,7 @@ iOS runs a pairing service that accepts connections from paired hosts. It takes 
 
 `Reach.rs` gives each step its own limit and returns two numbers, a step and a cause. Text from the device never crosses into Swift. `FlightFault.swift` turns them into a code, a title and steps. `Docs/Troubleshooting.md` has a section for every code, and a test fails if one is missing.
 
-The packet tunnel follows the service to its current port and keeps the last four follow-up tunnels, so a replacement connection can open during a session. If a VPN the owner already runs returns 10.7.0.1 to this phone, the app proves it with a random value sent to its own listener and uses that route instead of starting its own.
+The packet tunnel follows the service to its current port and keeps the last four follow-up tunnels, so a replacement connection can open during a session. If a VPN the owner already runs returns 10.7.0.1 to this phone, the app proves it with a random value sent to its own listener and uses that route instead of starting its own. With a relay chosen in Settings, the app starts no VPN: each connection goes to `Tools/Dive` on another computer, which connects back to the address it came from. The same kind of random value proves that route first.
 
 ## Preparation
 

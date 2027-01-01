@@ -40,13 +40,32 @@ People report that the Include Route switch is gone in 2.2.94. TUN Included Rout
 
 We don’t know another way in this version. Leave Shadowrocket as it was and Mobile Dive uses its own VPN during a call. Reconnect Shadowrocket afterward. If you can only reach OpenAI through a VPN, use one of the other apps above.
 
+## Use a relay instead of a VPN
+
+iOS refuses control connections that come from the iPhone itself. Mobile Dive Local works around that on the phone. A relay does it from another computer: the app connects to the relay, and the relay connects back. No VPN starts, and one you already use stays on. Your voice, the screen and the AI don’t go through the relay.
+
+1. On a Mac or Linux computer with Rust, run `cargo install --path Tools/Dive` in this repository, then `dive serve`. Keep it running and the computer awake.
+2. During setup, choose **Relay on your computer**. Later, open Settings → Connection and turn on **Use a relay**.
+3. Run `dive pair` on the computer. On a Mac it copies a code, which Universal Clipboard takes to the iPhone. Tap **Paste code**. The code holds the computer’s name and addresses and no secret. You can also type an address, such as `macbook.local`.
+4. Tap **Check connection**. The report then says `Route: your relay`.
+
+`dive pair` finds the computer’s address and name on the local network and its name on Tailscale, so the iPhone uses it directly at home and through Tailscale elsewhere. For other addresses, give them in order of preference: `dive pair --address macbook.local,macbook.example.net`. With several computers, Mobile Dive tries them from the top. Hold and drag one to change the order.
+
+The computer and the iPhone must be able to reach each other. The same Wi-Fi works unless it separates devices, as guest networks do. A private network such as Tailscale also works, with its VPN on. A public server doesn’t work, because it can’t connect to a phone behind a router. iOS still needs Wi-Fi to accept the connection.
+
+The relay connects only to the address a request came from, and only to the ports iOS uses for this service, so others on the network can’t use it to reach your iPhone. The pairing stays on the phone, which still checks that it reached itself.
+
+If the relay stops during a session, control stops too. Mobile Dive doesn’t switch to the local VPN by itself.
+
+On a Mac, a relay that `launchd` starts at login needs its own permission. Allow `dive` when macOS asks, or in System Settings → Privacy & Security → Local Network. Without it the relay prints `No route to host` and the iPhone shows MD-25. A relay started in Terminal doesn’t need this.
+
 ## Read a report
 
 A report has fixed words and numbers only. It never contains names, addresses, account details, screen contents or anything you typed.
 
 | Line | Meaning |
 |---|---|
-| `Route` | Whether Mobile Dive Local or your own VPN carried the connection |
+| `Route` | Whether Mobile Dive Local, your own VPN or your relay carried the connection |
 | `Pairing service: advertised` | iOS named the port it is using |
 | `silent · greeting no-answer port 49152` | Something accepted the connection and wasn’t the pairing service |
 | `search-found 8953 ports` | The service had moved, and Mobile Dive found it |
@@ -172,6 +191,28 @@ Mobile Dive couldn’t confirm that Mobile Dive Local is off.
 
 1. In Settings → General → VPN & Device Management → VPN, turn off Mobile Dive Local.
 2. Come back and try again.
+
+### MD-24
+
+**Your relay didn’t answer**
+
+Mobile Dive found no relay on the computers in Settings → Connection.
+
+1. Start the relay on your computer and keep that computer awake. A firewall on it may ask to allow `dive`.
+2. Check the computer there. Both devices need to be on the same network.
+3. To use the local VPN instead, turn off Use a relay.
+
+If Local Network is off for Mobile Dive in Settings → Privacy & Security, iOS blocks the connection too. See [Use a relay instead of a VPN](#use-a-relay-instead-of-a-vpn).
+
+### MD-25
+
+**Your relay can’t reach this iPhone**
+
+The relay answered, but it couldn’t connect back to this iPhone.
+
+1. Use a network that lets devices reach each other. Guest networks often don’t.
+2. If the relay is on a private network such as Tailscale, connect this iPhone to it.
+3. To use the local VPN instead, turn off Use a relay.
 
 ## Opening controls
 

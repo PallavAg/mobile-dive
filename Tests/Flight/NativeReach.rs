@@ -198,4 +198,102 @@ mod reach_tests {
         assert_eq!(service_cause(&IdeviceError::DeveloperModeNotEnabled), cause::DEVELOPER_MODE);
         assert_eq!(service_cause(&IdeviceError::Timeout), cause::TIMEOUT);
     }
+
+    /// A relay in the same terms as Tools/Dive. It connects back to
+    /// the caller, or answers with a fixed status.
+    async fn stand_in_relay(fixed: Option<u8>) -> SocketAddr {
+        let listener = TcpListener::bind((HERE, 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut stream, peer)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut request = [0u8; 8];
+                    stream.read_exact(&mut request).await.unwrap();
+                    assert_eq!(&request[..6], b"DIVE\x01\x01");
+                    let port = u16::from_be_bytes([request[6], request[7]]);
+                    let far = match fixed {
+                        None => TcpStream::connect((peer.ip(), port)).await.ok(),
+                        _ => None,
+                    };
+                    let status = fixed.unwrap_or(if far.is_some() { 0 } else { 1 });
+                    stream.write_all(&[b"DIVE\x01".as_slice(), &[status]].concat()).await.unwrap();
+                    if let Some(mut far) = far {
+                        let _ = tokio::io::copy_bidirectional(&mut stream, &mut far).await;
+                    }
+                });
+            }
+        });
+        address
+    }
+
+    #[test]
+    fn a_relay_must_return_to_this_phone() {
+        run(async {
+            let limit = Duration::from_millis(600);
+            let good = stand_in_relay(None).await;
+            assert_eq!(find_relay("127.0.0.1", good.port(), NO_FLAG, limit).await, (relay::READY, Some(good)));
+            // It says it connected, but reached something else or nothing.
+            let blind = stand_in_relay(Some(0)).await;
+            assert_eq!(returns(blind).await, relay::ONE_WAY);
+            for status in [1, 2, 3, 4] {
+                assert_eq!(returns(stand_in_relay(Some(status)).await).await, relay::ONE_WAY, "{status}");
+            }
+            let closed = closed_port().await;
+            assert_eq!(find_relay("127.0.0.1", closed, NO_FLAG, limit).await, (relay::ABSENT, None));
+            for peer in [Peer::Silent, Peer::Hangup, Peer::Garbage] {
+                let port = stand_in(peer).await;
+                assert_eq!(find_relay("127.0.0.1", port, NO_FLAG, limit).await, (relay::ABSENT, None));
+            }
+            let raised = 1u8;
+            let flag = Flag(&raised as *const u8 as usize);
+            assert_eq!(find_relay("127.0.0.1", good.port(), flag, limit).await.0, relay::CANCELLED);
+        });
+    }
+
+    #[test]
+    fn relays_are_tried_in_order() {
+        run(async {
+            let (limit, head) = (Duration::from_millis(600), Duration::from_millis(150));
+            let entry = |port| ("127.0.0.1".to_string(), port);
+            let (first, second) = (stand_in_relay(None).await, stand_in_relay(None).await);
+            let both = vec![entry(first.port()), entry(second.port())];
+            assert_eq!(find_relays(both.clone(), NO_FLAG, limit, head).await, (relay::READY, Some(first)));
+            // One that is gone is passed at once, a silent one after its head start.
+            let (gone, silent) = (entry(closed_port().await), entry(stand_in(Peer::Silent).await));
+            for bad in [gone.clone(), silent.clone()] {
+                let began = Instant::now();
+                assert_eq!(find_relays(vec![bad, entry(second.port())], NO_FLAG, limit, head).await, (relay::READY, Some(second)));
+                assert!(began.elapsed() < limit);
+            }
+            // The more telling of two failures is reported.
+            let one_way = entry(stand_in_relay(Some(3)).await.port());
+            assert_eq!(find_relays(vec![one_way, gone.clone()], NO_FLAG, limit, head).await, (relay::ONE_WAY, None));
+            assert_eq!(find_relays(vec![gone, silent], NO_FLAG, limit, head).await, (relay::ABSENT, None));
+            assert_eq!(find_relays(vec![], NO_FLAG, limit, head).await, (relay::ABSENT, None));
+            let raised = 1u8;
+            assert_eq!(find_relays(both, Flag(&raised as *const u8 as usize), limit, head).await.0, relay::CANCELLED);
+        });
+    }
+
+    #[test]
+    fn a_relay_carries_every_connection() {
+        run(async {
+            let relay = Route::Relay(stand_in_relay(None).await);
+            let (silent, service) = (stand_in(Peer::Silent).await, stand_in(Peer::Greets).await);
+            let (found, _) = sweep(relay, [closed_port().await, silent, service].into_iter(), NO_FLAG, Duration::from_secs(5), PATIENCE).await;
+            assert_eq!(found, Some(service));
+            let record = record();
+            let why = open(relay, closed_port().await, &record, NO_FLAG, QUICK).await.err().unwrap();
+            assert_eq!((why.stage, why.cause), (stage::DIAL, cause::REFUSED));
+            let why = open(relay, service, &record, NO_FLAG, QUICK).await.err().unwrap();
+            assert_eq!(why.stage, stage::VERIFY);
+            for (status, expected) in [(2, cause::TIMEOUT), (3, cause::UNREACHABLE), (4, cause::UNREACHABLE)] {
+                let relay = Route::Relay(stand_in_relay(Some(status)).await);
+                assert_eq!(relay.dial(service).await.err(), Some(expected));
+            }
+            // A relay that is gone is not a closed port on the phone.
+            let gone = Route::Relay((HERE, closed_port().await).into());
+            assert_eq!(gone.dial(service).await.err(), Some(cause::UNREACHABLE));
+        });
+    }
 }
