@@ -164,6 +164,7 @@ import XCTest
         let app = open("--test-paired", "--test-signed-in")
         button(app, "flight.settings").tap()
         button(app, "settings.brain").tap()
+        button(app, "flight.logout")
         visible(app, "OpenAI hears you and sees your screen.")
         capture(app, "ai-skydive")
         button(app, "ai.mix").tap()

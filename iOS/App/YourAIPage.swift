@@ -4,8 +4,11 @@ import SwiftUI
 /// the next call.
 struct YourAIPage: View {
     let brain: Brain
+    var signedIn = false
     let use: (Brain) -> Void
+    var signOut: () -> Void = {}
     @State private var setup = RouterSetup.saved
+    @State private var leaving = false
 
     var body: some View {
         ChoicePage(title: "Your AI") {
@@ -18,6 +21,15 @@ struct YourAIPage: View {
             }
             if brain == .mix { MixSections(setup: $setup) }
             if brain == .phone { MindSections() }
+            if signedIn, brain != .phone {
+                FlightSection {
+                    Button { leaving = true } label: { FlightRow(title: "Sign out of \(brain.account)", icon: "rectangle.portrait.and.arrow.right") }
+                        .buttonStyle(RowButton()).accessibilityIdentifier("flight.logout")
+                        .confirmationDialog("Sign out of Mobile Dive?", isPresented: $leaving, titleVisibility: .visible) {
+                            Button("Sign out", role: .destructive, action: signOut)
+                        }
+                }
+            }
         }
         .onChange(of: setup) { _, next in RouterSetup.saved = next }
     }
