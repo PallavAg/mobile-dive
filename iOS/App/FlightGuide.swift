@@ -180,7 +180,8 @@ struct FlightGuide: View {
         .padding(.horizontal, 24).padding(.top, 34).padding(.bottom, 20)
     }
     private var ways: some View {
-        FlightSection {
+        let hint = relay ? RelayComputers.hint(computers).trimmingCharacters(in: .whitespaces) : ""
+        return FlightSection(footer: hint.isEmpty ? nil : "\(hint)") {
             way("VPN on this iPhone", "Nothing else to set up. It may disconnect your own VPN.", "network", id: "vpn", relay: false)
             way("Relay on your computer", "No VPN is added. The computer has to be on and in reach.", "desktopcomputer", id: "relay", relay: true)
             if relay {

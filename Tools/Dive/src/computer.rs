@@ -68,23 +68,44 @@ fn name() -> Option<String> {
     name.map(|name| name.chars().take(60).collect())
 }
 
-/// This computer's name on the local network, and its address on a private
-/// network such as Tailscale. A Linux computer may not announce its name, so its
-/// local address goes along.
+/// Where the iPhone finds this computer. On the local network that is its address,
+/// then its name, which still works after the router gives out another address. On
+/// a private network such as Tailscale it is the name there, or else the address.
 fn addresses() -> Vec<String> {
-    let mac = cfg!(target_os = "macos");
-    let name = if mac { said("scutil", &["--get", "LocalHostName"]) } else { said("hostname", &["-s"]) };
-    let mut found: Vec<String> = name.map(|name| format!("{}.local", name.trim_end_matches(".local"))).into_iter().collect();
-    let all: Vec<Ipv4Addr> = if_addrs::get_if_addrs()
+    let all: Vec<(String, Ipv4Addr)> = if_addrs::get_if_addrs()
         .unwrap_or_default()
-        .iter()
-        .filter(|one| !["docker", "br-", "veth", "virbr"].iter().any(|made| one.name.starts_with(made)))
-        .filter_map(|one| if let IpAddr::V4(ip) = one.ip() { Some(ip) } else { None })
+        .into_iter()
+        .filter_map(|one| if let IpAddr::V4(ip) = one.ip() { Some((one.name, ip)) } else { None })
         .collect();
-    found.extend(all.iter().filter(|ip| !mac && ip.is_private()).map(Ipv4Addr::to_string));
-    found.extend(all.iter().filter(|ip| shared(ip)).map(Ipv4Addr::to_string));
+    let name = if cfg!(target_os = "macos") { said("scutil", &["--get", "LocalHostName"]) } else { said("hostname", &["-s"]) };
+    let mut found: Vec<String> = all.iter().filter(|(name, ip)| local(name, ip)).map(|(_, ip)| ip.to_string()).collect();
+    // Room for what follows.
+    found.truncate(MOST - 2);
+    found.extend(name.map(|name| format!("{}.local", name.trim_end_matches(".local"))));
+    let far: Vec<String> = all.iter().filter(|(_, ip)| shared(ip)).map(|(_, ip)| ip.to_string()).collect();
+    let status = ["tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]
+        .iter()
+        .filter(|_| !far.is_empty())
+        .find_map(|program| said(program, &["status", "--json", "--peers=false"]));
+    match status.and_then(|text| tailnet_name(&text, &far)) {
+        Some(name) => found.push(name),
+        None => found.extend(far),
+    }
     found.truncate(MOST);
     found
+}
+/// The name in `tailscale status --json`, if devices can look it up and it is for
+/// one of these addresses.
+fn tailnet_name(status: &str, addresses: &[String]) -> Option<String> {
+    let status: Value = serde_json::from_str(status).ok()?;
+    let mine = status["Self"]["TailscaleIPs"].as_array()?.iter().filter_map(Value::as_str).any(|ip| addresses.iter().any(|one| one == ip));
+    let name = status["Self"]["DNSName"].as_str()?.trim_end_matches('.');
+    (mine && status["CurrentTailnet"]["MagicDNSEnabled"] == true && !name.is_empty()).then(|| name.to_string())
+}
+/// On Wi-Fi or a cable, not on a VPN or a network for virtual machines.
+fn local(interface: &str, ip: &Ipv4Addr) -> bool {
+    let other = ["utun", "tun", "tap", "wg", "ppp", "ipsec", "tailscale", "docker", "br-", "bridge", "veth", "virbr", "vmnet", "vmenet"];
+    ip.is_private() && !other.iter().any(|made| interface.starts_with(made))
 }
 /// 100.64.0.0/10, which Tailscale uses.
 fn shared(ip: &Ipv4Addr) -> bool {
@@ -101,6 +122,23 @@ mod tests {
         let text = code(&offer);
         let back = URL_SAFE_NO_PAD.decode(text.strip_prefix("dive2.").unwrap()).unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&back).unwrap(), offer);
+    }
+
+    #[test]
+    fn the_tailnet_name_is_used_where_it_works() {
+        let status = |ip: &str, on: bool| json!({"Self": {"DNSName": "mac.example.ts.net.", "TailscaleIPs": [ip, "fd7a::1"]}, "CurrentTailnet": {"MagicDNSEnabled": on}}).to_string();
+        let mine = ["100.64.0.1".to_string()];
+        assert_eq!(tailnet_name(&status("100.64.0.1", true), &mine).as_deref(), Some("mac.example.ts.net"));
+        for other in [status("100.64.0.1", false), status("100.64.0.2", true), "{}".into(), "no".into()] {
+            assert_eq!(tailnet_name(&other, &mine), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn only_the_local_network_counts_as_local() {
+        let ip = Ipv4Addr::new(192, 168, 1, 2);
+        assert!(local("en0", &ip) && local("eth0", &ip) && local("wlp2s0", &ip));
+        assert!(!local("utun4", &ip) && !local("docker0", &ip) && !local("bridge100", &ip) && !local("en0", &Ipv4Addr::new(100, 64, 0, 1)));
     }
 
     #[test]
