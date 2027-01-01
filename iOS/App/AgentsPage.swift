@@ -11,7 +11,7 @@ struct AgentsPage: View {
         let list = Computer.list(saved).filter { $0.agent != nil }
         ChoicePage(title: "Agents") {
             FlightSection(footer: "During a call, agents on your computer can give tasks and read the answers. You still start every call and answer every question here.") {
-                Switch(title: "Let agents give tasks", icon: "terminal", on: $on).disabled(!list.contains { $0.id.uuidString == chosen })
+                Switch(title: "Let agents give tasks", icon: "checklist", on: $on).disabled(!list.contains { $0.id.uuidString == chosen })
             }
             FlightSection(title: list.isEmpty ? "Connect your computer" : "Computers",
                           footer: wrong ? "That isn’t a code for agents. Copy it again with dive pair."

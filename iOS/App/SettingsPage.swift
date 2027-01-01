@@ -54,7 +54,7 @@ struct SettingsPage: View {
                 .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
                 NavigationLink { ConnectionPage(paired: paired, go: go) } label: { FlightRow(title: "Connection", icon: "antenna.radiowaves.left.and.right") { RowArrow(value: paired ? "Paired" : nil) } }
                     .buttonStyle(RowButton()).accessibilityIdentifier("settings.connection")
-                NavigationLink { AgentsPage() } label: { FlightRow(title: "Agents", icon: "terminal") { RowArrow() } }
+                NavigationLink { AgentsPage() } label: { FlightRow(title: "Agents", icon: "robot") { RowArrow() } }
                     .buttonStyle(RowButton()).accessibilityIdentifier("settings.agents")
                 KeyboardChoice()
                 Switch(title: "Speak replies", icon: "speaker.wave.2", on: $speaks).accessibilityIdentifier("flight.speak")
@@ -236,7 +236,7 @@ struct ComputerPage: View {
                         }).accessibilityIdentifier("computer.relay")
                     }
                     if one.agent != nil {
-                        Switch(title: "Take tasks from it", icon: "terminal", on: Binding { chosen == id.uuidString } set: { chosen = $0 ? id.uuidString : "" })
+                        Switch(title: "Take tasks from it", icon: "checklist", on: Binding { chosen == id.uuidString } set: { chosen = $0 ? id.uuidString : "" })
                             .accessibilityIdentifier("computer.agents")
                     }
                 }
