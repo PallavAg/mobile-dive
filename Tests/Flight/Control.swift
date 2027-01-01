@@ -12,6 +12,12 @@ import Foundation
 /// querying any real account, device, or shared Keychain state.
 @main struct CallControlChecks {
     @MainActor static func main() async throws {
+        // iOS's sharing panel gets at most two taps beside it, soon after the choice.
+        var panel=SharePanelTap(at:10)
+        precondition(!panel.due(active:false,at:10.1) && panel.due(active:false,at:10.2))
+        precondition(!panel.due(active:false,at:10.6) && panel.due(active:false,at:11) && !panel.due(active:false,at:12))
+        panel=SharePanelTap(at:10)
+        precondition(!panel.due(active:true,at:10.5) && !panel.due(active:false,at:13.5))
         let requests = CallRequest.shared
         let suite = "control-test-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
