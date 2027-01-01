@@ -110,7 +110,18 @@ fn words(prompt: &Value) -> String {
         "resource_link" => block["uri"].as_str(),
         _ => None,
     });
-    parts.collect::<Vec<_>>().join("\n")
+    request(&parts.collect::<Vec<_>>().join("\n")).to_string()
+}
+
+/// T3 Code wraps a prompt in instructions for coding agents, which are longer than
+/// a task may be and mean nothing on a phone. Only the person's words go on.
+fn request(prompt: &str) -> &str {
+    let wrapped = ["t3_code_instructions", "t3_code_orchestration_instructions"].iter().find_map(|tag| {
+        let (_, rest) = prompt.strip_prefix(&format!("<{tag}>"))?.split_once(&format!("</{tag}>"))?;
+        Some(rest.trim_start().strip_prefix("<user_request>")?.rsplit_once("</user_request>")?.0)
+    });
+    let words = wrapped.unwrap_or(prompt);
+    words.rfind("<runtime_info>In case you're asked: you are running in T3 Code").map_or(words, |end| &words[..end]).trim()
 }
 
 /// How long a prompt waits for the owner to start a call.
@@ -219,5 +230,19 @@ mod tests {
             {"type": "resource", "resource": {"text": "c"}}]);
         assert_eq!(words(&blocks), "a\nfile:///b\nc");
         assert_eq!(words(&Value::Null), "");
+    }
+
+    #[test]
+    fn instructions_for_coding_agents_stay_behind() {
+        let about = "<runtime_info>In case you're asked: you are running in T3 Code through a harness.</runtime_info>";
+        for tag in ["t3_code_instructions", "t3_code_orchestration_instructions"] {
+            let prompt = format!("<{tag}>\n{}\n</{tag}>\n\n<user_request>\nOpen Settings\nand stop\n</user_request>\n\n{about}", "x".repeat(9000));
+            assert_eq!(request(&prompt), "Open Settings\nand stop");
+        }
+        assert_eq!(request(&format!("Open Settings\n\n{about}")), "Open Settings");
+        // Anything else is passed on whole.
+        for plain in ["Type <user_request>a</user_request>", "<t3_code_instructions>unfinished"] {
+            assert_eq!(request(plain), plain);
+        }
     }
 }
