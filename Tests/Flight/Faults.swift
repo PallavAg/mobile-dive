@@ -207,6 +207,8 @@ import Foundation
         list=Computer.adding(Computer(code:code(#"{"name":"Box","hosts":["box","100.64.0.2"],"relay":5000}"#))!,to:list)
         check(list.count==2 && list[1].id==box.id && list[1].shown=="Box" && list[1].relay==5000 && list[1].hosts.count==2,"a code takes the place of a typed address")
         check(Computer.list(Computer.data(list))==list && Computer.list(Data()).isEmpty,"kept as it is")
+        let twice=Computer.adding(Computer(code:code(#"{"name":"Mac","hosts":["x","Y"],"relay":1}"#))!,to:[Computer(typed:"y")!,Computer(typed:"z")!,Computer(typed:"X")!])
+        check(twice.map(\.hosts)==[["x","Y"],["z"]],"a code joins what was one computer")
         let more=list+[Computer(typed:"c")!]
         func moved(_ one:Int,_ place:Int?)->[String] {Computer.moving([more[one].id],before:place.map{more[$0].id},in:more).map(\.shown)}
         check(moved(2,0)==["c",mac.shown,"Box"] && moved(0,nil)==["Box","c",mac.shown] && moved(0,2)==["Box",mac.shown,"c"] && moved(1,1).count==3,"dragged to another place")

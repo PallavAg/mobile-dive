@@ -84,7 +84,7 @@ enum AgentVault {
     static func take(_ text: String, forAgents: Bool, in store: UserDefaults = .standard) -> Bool {
         let secret = AgentCode.secret(in: text)
         guard let new = Computer(code: text), forAgents ? secret != nil : new.relay != nil else { return false }
-        let list = Computer.adding(new, to: Computer.all(in: store), relaying: !forAgents)
+        let old = Computer.all(in: store), list = Computer.adding(new, to: old, relaying: !forAgents)
         guard let id = list.first(where: { $0.hosts.contains(new.hosts[0]) })?.id else { return false }
         if let secret {
             // Another computer under the same address doesn't take over by itself.
@@ -92,6 +92,13 @@ enum AgentVault {
             guard save(secret, id) else { return false }
         }
         store.set(Computer.data(list), forKey: Computer.key)
+        for gone in old where !list.contains(where: { $0.id == gone.id }) {
+            if store.string(forKey: key) == gone.id.uuidString {
+                // The same secret is the same computer, so it keeps what it was allowed.
+                if let secret, self.secret(gone.id) == secret { store.set(id.uuidString, forKey: key) } else { choose(nil, in: store) }
+            }
+            SecItemDelete(query(gone.id) as CFDictionary)
+        }
         if forAgents { choose(id, in: store); store.set(true, forKey: AgentChoice.key) }
         return true
     }

@@ -50,13 +50,16 @@ struct Computer: Codable, Equatable, Identifiable, Sendable {
     static func all(in store: UserDefaults = .standard) -> [Self] { list(store.data(forKey: key) ?? Data()) }
 
     /// A computer that is there already, which an address in common shows, is
-    /// brought up to date in its place. `relaying`: the owner wants its relay, if it
-    /// has one. Otherwise that is there to turn on.
+    /// brought up to date in its place. A code knows every address, so it
+    /// also joins entries that turn out to be the same computer. `relaying`: the
+    /// owner wants its relay, if it has one. Otherwise that is there to turn on.
     static func adding(_ new: Self, to list: [Self], relaying: Bool = true) -> [Self] {
         let mine = Set(new.hosts.map { $0.lowercased() })
         var list = list, next = new
         if !relaying, new.relay != nil { next.relayOff = true }
-        guard let place = list.firstIndex(where: { $0.hosts.contains { mine.contains($0.lowercased()) } }) else { return list + [next] }
+        let same = list.indices.filter { list[$0].hosts.contains { mine.contains($0.lowercased()) } }
+        // The one whose agents may already be allowed stays.
+        guard let place = same.first(where: { list[$0].agent != nil }) ?? same.first else { return list + [next] }
         let old = list[place]
         next.id = old.id
         // A typed address says less than a code, so it only adds to what is known.
@@ -65,7 +68,7 @@ struct Computer: Codable, Equatable, Identifiable, Sendable {
         next.agent = new.agent ?? old.agent
         if !relaying, old.relay != nil { next.relayOff = old.relayOff }
         list[place] = next
-        return list
+        return new.name.isEmpty ? list : list.filter { one in one.id == next.id || !one.hosts.contains { mine.contains($0.lowercased()) } }
     }
     func relaying(_ on: Bool) -> Self { var one = self; one.relayOff = on ? nil : true; return one }
     /// In front of `place`, or at the end without one.
