@@ -14,7 +14,7 @@ struct AgentsPage: View {
         ChoicePage(title: "Agents") {
             FlightSection(footer: starts || answers ? "During a call, agents on your computer can give tasks and read the answers."
                 : "During a call, agents on your computer can give tasks and read the answers. You still start every call and answer every question here.") {
-                Switch(title: "Let agents give tasks", icon: "terminal", on: $on).disabled(!ready)
+                Switch(title: "Let agents give tasks", icon: "checklist", on: $on).disabled(!ready)
             }
             if on, ready {
                 FlightSection(footer: "An agent can then share your entire screen with \(Brain.chosen.name) without asking you, whenever this iPhone is unlocked. Your microphone stays silent in those calls. Turn it off when you don’t test with it.") {
