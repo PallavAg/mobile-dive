@@ -65,6 +65,13 @@ final class FlightDriver:@unchecked Sendable {
             return Sweep(port:port==0 ? nil:port,tried:Int(stats.tried),milliseconds:Int(stats.total_ms),answeredForAll:stats.silent>48)
         }
     }
+    /// One tap beside iOS's sharing panel, which closes it, or on its button.
+    func tapPanel(_ place:CGPoint,before:TimeInterval)async->Bool {
+        await serial { [self] in
+            guard !stopped,let d=link.device,ProcessInfo.processInfo.systemUptime<before else {return false}
+            return TapReceipt.consume(rr_device_tap(d,place.x,place.y)){rr_string_free($0)} == .accepted
+        }
+    }
     /// The setup test's single tap, limited to the middle of our own screen.
     func tapTarget(_ point:CGPoint)async->TapReceipt {
         await serial { [self] in stopped ? .failed : link.send(spot(point)) }

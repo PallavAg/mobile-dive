@@ -18,6 +18,10 @@ struct FlightGuide: View {
     @Environment(\.scenePhase) private var scene
     @State private var showingDetails = false
     @State private var recheck = false
+    /// Nothing until the owner picks. Then true for a relay, false for the VPN.
+    @AppStorage(RelayRoute.onKey) private var picked: Bool?
+    @AppStorage(Computer.key) private var computers = Data()
+    private var relay: Bool { picked ?? false }
     private var busy: Bool { device.pairing || device.busy || model.phase != .idle || model.signingIn }
     private var repair: Bool { model.needsPairing || device.repairSuggested }
     /// The latest failure from pairing, the tap test or the connection check.
@@ -27,6 +31,8 @@ struct FlightGuide: View {
     private var verified: Bool { !repair && model.readyForLogin && !busy && fault == nil }
     private var complete: Bool { verified && model.signedIn }
     private var step: Int { !device.paired || device.pairing || repair ? 1 : (verified || model.signingIn ? 3 : 2) }
+    /// Before a check, the owner says how Skydive gets to this iPhone.
+    private var choosing: Bool { device.paired && !busy && !repair && !offer && !verified && fault == nil }
     private var fresh: Bool { !device.paired && !busy && fault == nil }
 
     /// One screen: what is going on, and what to do about it.
@@ -54,7 +60,7 @@ struct FlightGuide: View {
                 let online = model.todoNow == model.todo.count - 1
                 return Page(title: online ? "Go back online" : "Go offline for a moment", words: online ? "" : "iOS can’t open its controls on cellular alone.", steps: model.todo, now: model.todoNow)
             }
-            return Page(title: "Checking your iPhone", words: "If iOS asks to add a VPN, tap Allow and enter your passcode.", note: model.status)
+            return Page(title: "Checking your iPhone", words: relay ? "Keep Mobile Dive open." : "If iOS asks to add a VPN, tap Allow and enter your passcode.", note: model.status)
         }
         if fresh {
             return Page(title: device.title.isEmpty ? "Your iPhone,\nby voice" : device.title,
@@ -74,9 +80,10 @@ struct FlightGuide: View {
                 : Page(title: "Connect ChatGPT", words: "Your iPhone is ready. Skydive comes with ChatGPT Pro and Business Premium. Plus has a limited trial.",
                     note: "Independent app. Sign-in may say Codex.")
         }
-        return Page(title: "Check your iPhone", words: "Make sure Skydive can tap and type here.",
-            steps: ["Tap **Check connection**.", "If iOS asks to add a VPN, tap **Allow** and enter your passcode.", "Keep Mobile Dive open until it’s done."],
-            note: "The local VPN may disconnect yours. Setup may download 20.5 MB and send device details to Apple.")
+        return Page(title: "Check your iPhone", words: "Pick how Skydive connects, then make sure it can tap and type here.",
+            steps: relay ? ["Start the relay on your computer.", "Run **dive pair** on it and paste the code above, or type its address.", "Tap **Check connection**."]
+                : ["Tap **Check connection**.", "If iOS asks to add a VPN, tap **Allow** and enter your passcode.", "Keep Mobile Dive open until it’s done."],
+            note: "Setup may download 20.5 MB and send device details to Apple.")
     }
 
     /// Everything about getting the AI on this iPhone, on the page itself.
@@ -133,7 +140,7 @@ struct FlightGuide: View {
                     FlightRow(title: "What it is", note: "Apple’s Developer Disk Image. Use it only if you’re authorized to use Apple’s developer tools.", icon: "iphone")
                     FlightRow(title: "Where it comes from", note: "The doronz88 mirror on GitHub, or its copy on jsDelivr. Every file is checked against Xcode 27C47.", icon: "arrow.down")
                     FlightRow(title: "What Apple gets", note: "Device identifiers, to approve the files. Never your screen or microphone.", icon: "lock")
-                    FlightRow(title: "Your own VPN", note: "It stays on until the download is done.", icon: "network")
+                    FlightRow(title: "Your own VPN", note: relay ? "It stays on." : "It stays on until the download is done.", icon: "network")
                 }
                 Button("Check again") {
                     recheck = true
@@ -161,6 +168,7 @@ struct FlightGuide: View {
             FlightTitle(title: page.title, words: page.words)
             if let progress = model.supportStep.progress { preparing(model.checked ? 1 : progress) }
             if fetching { MindProgress() }
+            if choosing { ways }
             if !page.steps.isEmpty {
                 FlightSteps(steps: page.steps, now: page.now)
                     .accessibilityIdentifier(fault == nil ? "flight.steps" : "flight.fault.steps")
@@ -170,6 +178,27 @@ struct FlightGuide: View {
         }
         .frame(maxWidth: 520).frame(maxWidth: .infinity)
         .padding(.horizontal, 24).padding(.top, 34).padding(.bottom, 20)
+    }
+    private var ways: some View {
+        let hint = relay ? RelayComputers.hint(computers).trimmingCharacters(in: .whitespaces) : ""
+        return FlightSection(footer: hint.isEmpty ? nil : "\(hint)") {
+            way("VPN on this iPhone", "Nothing else to set up. It may disconnect your own VPN.", "network", id: "vpn", relay: false)
+            way("Relay on your computer", "No VPN is added. The computer has to be on and in reach.", "point.3.connected.trianglepath.dotted", id: "relay", relay: true)
+            if relay {
+                RelayComputers()
+                Link(destination: FlightFault.relayGuide) { FlightRow(title: "How to start a relay", icon: "book") { RowArrow(leaves: true) } }
+                    .buttonStyle(RowButton()).accessibilityIdentifier("flight.way.guide")
+            }
+        }
+    }
+    private func way(_ title: LocalizedStringKey, _ note: LocalizedStringKey, _ icon: String, id: String, relay: Bool) -> some View {
+        Button { picked = relay } label: {
+            FlightRow(title: title, note: note, icon: icon) {
+                Image(systemName: "checkmark").font(.body.weight(.semibold)).opacity(self.relay == relay ? 1 : 0)
+            }
+        }
+        .buttonStyle(RowButton()).accessibilityAddTraits(self.relay == relay ? .isSelected : [])
+        .accessibilityIdentifier("flight.way." + id)
     }
     private func preparing(_ value: Double) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -217,6 +246,13 @@ struct FlightGuide: View {
             } else if device.paired && fault.fix != .retry && fault.fix != .prepare {
                 Button("Check again", action: check).accessibilityIdentifier("flight.recheck")
             }
+            if device.paired && fault.aboutRoute {
+                Button("Connect another way") {
+                    device.dismissFault()
+                    model.dismissError()
+                }
+                .accessibilityIdentifier("flight.ways")
+            }
             FaultDetailsButton(fault: fault, report: report)
         }
         .lineLimit(1).fixedSize()
@@ -255,6 +291,7 @@ struct FlightGuide: View {
             button("Download and install", "prepare", action: model.prepareControls)
         } else if !verified {
             button("Check connection", "verify", action: check)
+                .disabled(relay && Computer.list(computers).flatMap(\.relays).isEmpty)
         } else if !model.signedIn {
             account
         } else {
@@ -285,6 +322,7 @@ struct FlightGuide: View {
         }
     }
     private func check() {
+        if choosing { picked = relay }
         device.repairSuggested = false
         device.dismissFault()
         model.checkConnection()

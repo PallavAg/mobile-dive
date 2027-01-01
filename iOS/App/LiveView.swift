@@ -78,11 +78,15 @@ struct LiveView: View {
                 if waiting, let action = CallRequest.shared.take() { Task { await pressed(action) } }
             }
             .onChange(of: PhoneMind.shared.state) { model.mindChanged() }
+            // Settings may have changed what agents can do.
+            .onChange(of: sheet == nil) { _, closed in if closed { model.standBy(true) } }
             .onChange(of: model.supportStep) { _, step in
                 if step == .offer { completedSetup = false }
             }
             .onChange(of: scene) { _, phase in
                 if phase == .active { micDenied = AVAudioApplication.shared.recordPermission == .denied }
+                // iOS cuts the connection of an app behind others, unless it is on a call.
+                if phase != .inactive { model.standBy(phase == .active) }
                 // Loading takes up to 18 seconds, so it begins before the call does.
                 if model.brain == .phone, idle {
                     if phase == .active { PhoneMind.shared.wake() } else if phase == .background { PhoneMind.shared.sleep() }
@@ -210,7 +214,8 @@ struct LiveView: View {
                     UIApplication.shared.isProtectedDataAvailable
                 else { return }
                 pendingCheck = false
-                model.checkConnection()
+                // The first check may add a VPN, so the owner picks the way in first.
+                if RelayRoute.picked() { model.checkConnection() }
             }
     }
 
@@ -316,7 +321,7 @@ struct LiveView: View {
         if interrupted { return model.fault?.message ?? "" }
         if !model.status.isEmpty && model.phase != .idle { return model.status }
         switch model.phase {
-        case .idle: return micDenied ? "\(model.brain.name) needs to hear you." : model.checked ? "\(model.brain.name) can control this iPhone. The local VPN is off again." : ""
+        case .idle: return micDenied ? "\(model.brain.name) needs to hear you." : model.checked ? "\(model.brain.name) can control this iPhone.\(RelayRoute.on() ? "" : " The local VPN is off again.")" : ""
         case .live: return "Use any app. Come back here to reply or stop."
         case .waking, .connecting, .testing: return "Keep Mobile Dive open."
         case .sharing, .stopping: return ""

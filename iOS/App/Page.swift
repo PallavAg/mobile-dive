@@ -207,7 +207,8 @@ struct FlightRow<Trailing: View>: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
         HStack(spacing: 12) {
             if let icon {
-                Image(systemName: icon).font(.system(size: 17, weight: .regular)).frame(width: 24).accessibilityHidden(true)
+                // Apple has no symbol for an AI agent.
+                (icon == "robot" ? Image("Robot") : Image(systemName: icon)).font(.system(size: 17, weight: .regular)).frame(width: 24).accessibilityHidden(true)
             }
             layout {
                 VStack(alignment: .leading, spacing: 2) {

@@ -43,6 +43,13 @@ typedef struct {
 // Returns the port, or zero.
 uint16_t flight_reach_sweep(const uint16_t *skip, size_t skip_len, uint32_t limit_ms,
                             const uint8_t *stop, FlightSweep *out);
+
+// Send every later connection through a relay on another computer, which
+// connects back to this phone (Tools/Dive). `relays` has one "host port" a line,
+// the preferred one first. Null goes back to the local route. A relay is used
+// only after a random value has returned to this phone through it.
+// Returns 0 ready, 1 no relay there, 2 it can't reach this phone, 3 cancelled.
+int32_t flight_reach_relay(const char *relays, const uint8_t *stop);
 #ifdef __cplusplus
 }
 #endif
