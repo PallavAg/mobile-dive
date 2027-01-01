@@ -40,7 +40,8 @@ struct Computer: Codable, Equatable, Identifiable, Sendable {
     static func all(in store: UserDefaults = .standard) -> [Self] { list(store.data(forKey: key) ?? Data()) }
 
     /// A computer that is there already, which an address in common shows, is
-    /// brought up to date in its place.
+    /// brought up to date in its place. A code knows every address, so it
+    /// also joins entries that turn out to be the same computer.
     static func adding(_ new: Self, to list: [Self]) -> [Self] {
         let mine = Set(new.hosts.map { $0.lowercased() })
         guard let place = list.firstIndex(where: { $0.hosts.contains { mine.contains($0.lowercased()) } }) else { return list + [new] }
@@ -51,7 +52,7 @@ struct Computer: Codable, Equatable, Identifiable, Sendable {
         if new.name.isEmpty { next.name = old.name; next.hosts = Array(once(old.hosts + new.hosts).suffix(most)) }
         next.relay = new.relay ?? old.relay
         list[place] = next
-        return list
+        return new.name.isEmpty ? list : list.filter { one in one.id == next.id || !one.hosts.contains { mine.contains($0.lowercased()) } }
     }
     /// In front of `place`, or at the end without one.
     static func moving(_ ids: [UUID], before place: UUID?, in list: [Self]) -> [Self] {

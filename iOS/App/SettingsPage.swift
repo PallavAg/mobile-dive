@@ -220,7 +220,7 @@ struct ComputerPage: View {
         let list = Computer.list(saved)
         ChoicePage(title: "Computer") {
             if let one = list.first(where: { $0.id == id }) {
-                FlightSection(title: "\(one.shown)", footer: one.hosts.count > 1 ? "Mobile Dive tries these in order." : nil, inset: 18) {
+                FlightSection(title: one.name.isEmpty ? nil : "\(one.name)", footer: one.hosts.count > 1 ? "Mobile Dive tries these in order." : nil, inset: 18) {
                     ForEach(one.hosts, id: \.self) { host in
                         FlightRow(title: "\(host)").textSelection(.enabled)
                     }
