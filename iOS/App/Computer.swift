@@ -57,7 +57,9 @@ struct Computer: Codable, Equatable, Identifiable, Sendable {
         let mine = Set(new.hosts.map { $0.lowercased() })
         var list = list, next = new
         if !relaying, new.relay != nil { next.relayOff = true }
-        guard let place = list.firstIndex(where: { $0.hosts.contains { mine.contains($0.lowercased()) } }) else { return list + [next] }
+        let same = list.indices.filter { list[$0].hosts.contains { mine.contains($0.lowercased()) } }
+        // The one whose agents may already be allowed stays.
+        guard let place = same.first(where: { list[$0].agent != nil }) ?? same.first else { return list + [next] }
         let old = list[place]
         next.id = old.id
         // A typed address says less than a code, so it only adds to what is known.
