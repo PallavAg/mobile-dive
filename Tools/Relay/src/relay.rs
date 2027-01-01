@@ -87,11 +87,15 @@ fn dial(mut peer: SocketAddr, port: u16) -> (Status, Option<TcpStream>) {
     peer.set_port(port);
     match TcpStream::connect_timeout(&peer, DIAL) {
         Ok(far) => (Status::Connected, Some(far)),
-        Err(e) => match e.kind() {
-            ErrorKind::ConnectionRefused => (Status::Refused, None),
-            ErrorKind::TimedOut | ErrorKind::WouldBlock => (Status::NoAnswer, None),
-            _ => (Status::Unreachable, None),
-        },
+        Err(e) => {
+            // The phone can only say that it failed. Here is why.
+            eprintln!("Couldn't connect back to the iPhone: {e}");
+            match e.kind() {
+                ErrorKind::ConnectionRefused => (Status::Refused, None),
+                ErrorKind::TimedOut | ErrorKind::WouldBlock => (Status::NoAnswer, None),
+                _ => (Status::Unreachable, None),
+            }
+        }
     }
 }
 
