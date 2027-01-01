@@ -81,6 +81,9 @@ struct Job {
     /// Stays in line when no call can be started.
     wait: bool,
 }
+/// How long the phone may be away while a call starts.
+const GONE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
+
 #[derive(Default)]
 struct State {
     phone: Option<(u64, Sender)>,
@@ -91,6 +94,8 @@ struct State {
     wake: Option<String>,
     starting: bool,
     failure: Option<String>,
+    /// The only task that wanted the call was cancelled while it was starting.
+    dropped: bool,
     /// One task at a time, because there is one screen. The number is the phone's.
     running: Option<(u64, Job)>,
     queue: VecDeque<Job>,
@@ -106,6 +111,13 @@ impl State {
     }
     fn tell_phone(&self, message: Value) -> bool {
         self.phone.as_ref().is_some_and(|(_, phone)| phone.send(message).is_ok())
+    }
+    /// Ends a call that is still starting. The phone connects again afterwards, so
+    /// nothing it still says about this one counts for the next.
+    fn call_off(&mut self) {
+        self.tell_phone(json!({"type": "hangup"}));
+        self.phone = None;
+        self.failure = Some("The call was cancelled.".into());
     }
     /// Gives the phone the next task if it is free.
     fn advance(&mut self) {
@@ -185,10 +197,20 @@ impl Hub {
         Ok(())
     }
     async fn start(self) {
-        let result = self.call_phone().await;
+        let why = loop {
+            let result = self.call_phone().await;
+            let mut state = self.state();
+            // Another task arrived before the cancelled start was over.
+            if std::mem::take(&mut state.dropped) && result.is_err() && !state.queue.is_empty() {
+                continue;
+            }
+            state.starting = false;
+            match result {
+                Ok(()) => return,
+                Err(why) => break why,
+            }
+        };
         let mut state = self.state();
-        state.starting = false;
-        let Err(why) = result else { return };
         // The ones that can wait do, for the owner to start a call.
         for job in std::mem::take(&mut state.queue) {
             if job.wait {
@@ -205,11 +227,13 @@ impl Hub {
             state.failure = None;
             (state.phone.is_some(), state.wake.clone())
         };
-        if let (false, Some(wake)) = (here, wake) {
-            let run = tokio::process::Command::new("sh").args(["-c", &wake]).stdin(Stdio::null()).kill_on_drop(true).output();
-            match tokio::time::timeout(Duration::from_secs(90), run).await {
-                Ok(Ok(out)) if out.status.success() => {}
-                _ => return Err("Mobile Dive couldn't be opened on the iPhone. It may be locked or out of reach.".into()),
+        if !here {
+            if let Some(wake) = wake {
+                let run = tokio::process::Command::new("sh").args(["-c", &wake]).stdin(Stdio::null()).kill_on_drop(true).output();
+                match tokio::time::timeout(Duration::from_secs(90), run).await {
+                    Ok(Ok(out)) if out.status.success() => {}
+                    _ => return Err("Mobile Dive couldn't be opened on the iPhone. It may be locked or out of reach.".into()),
+                }
             }
             self.until(Duration::from_secs(20), |state| state.phone.is_some())
                 .await
@@ -218,18 +242,27 @@ impl Hub {
         if !self.state().tell_phone(json!({"type": "start"})) {
             return Err(NO_CALL.into());
         }
-        self.until(Duration::from_secs(120), |state| state.call).await
+        // It reconnects once when the call begins. Longer than that, it was closed.
+        let mut seen = tokio::time::Instant::now();
+        self.until(Duration::from_secs(120), |state| {
+            if state.phone.is_some() {
+                seen = tokio::time::Instant::now();
+            }
+            state.call || seen.elapsed() > GONE
+        })
+        .await?;
+        if self.state().call { Ok(()) } else { Err("Mobile Dive was closed while the call was starting.".into()) }
     }
-    async fn until(&self, limit: Duration, ready: impl Fn(&State) -> bool) -> Result<(), String> {
+    async fn until(&self, limit: Duration, mut ready: impl FnMut(&State) -> bool) -> Result<(), String> {
         let end = tokio::time::Instant::now() + limit;
         while tokio::time::Instant::now() < end {
             {
                 let mut state = self.state();
-                if ready(&state) {
-                    return Ok(());
-                }
                 if let Some(why) = state.failure.take() {
                     return Err(why);
+                }
+                if ready(&state) {
+                    return Ok(());
                 }
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -237,7 +270,11 @@ impl Hub {
         Err("The call didn't start in time.".into())
     }
     fn hang_up(&self) -> bool {
-        let state = self.state();
+        let mut state = self.state();
+        if state.starting && !state.call {
+            state.call_off();
+            return true;
+        }
         state.call && state.tell_phone(json!({"type": "hangup"}))
     }
     fn stop(&self, ticket: u64) {
@@ -246,6 +283,9 @@ impl Hub {
         if let Some((id, _)) = state.running.take_if(|(_, job)| job.ticket == ticket) {
             state.tell_phone(json!({"type": "stop", "id": id}));
             state.advance();
+        } else if state.starting && !state.call && state.queue.is_empty() && !state.dropped {
+            state.dropped = true;
+            state.call_off();
         }
     }
     fn from_phone(&self, message: Value) {
@@ -595,6 +635,37 @@ mod tests {
         shell.send(&json!({"type": "hangup"})).await.unwrap();
         assert_eq!(take(&mut shell).await["ok"], true);
         assert_eq!(take(&mut phone).await["type"], "hangup");
+    }
+
+    #[tokio::test]
+    async fn a_call_that_is_starting_can_be_cancelled() {
+        let hub = Hub::default();
+        let ready = || json!({"call": false, "starts": true});
+        let (mut one, mut two, mut shell) = (agent(&hub), agent(&hub), agent(&hub));
+        let mut phone = arrived(&hub, ready()).await;
+        one.send(&json!({"type": "task", "text": "a"})).await.unwrap();
+        take(&mut one).await;
+        assert_eq!(take(&mut phone).await["type"], "start");
+        one.send(&json!({"type": "stop"})).await.unwrap();
+        assert_eq!(take(&mut phone).await["type"], "hangup");
+        // The next task starts a call of its own, and at once.
+        two.send(&json!({"type": "task", "text": "b"})).await.unwrap();
+        assert_eq!(take(&mut two).await["type"], "queued");
+        let mut phone = arrived(&hub, ready()).await;
+        assert_eq!(take(&mut phone).await["type"], "start");
+        // Hanging up works before the call is up, too.
+        shell.send(&json!({"type": "hangup"})).await.unwrap();
+        assert_eq!(take(&mut shell).await["ok"], true);
+        assert_eq!(take(&mut phone).await["type"], "hangup");
+        assert_eq!(take(&mut two).await["text"], "The call was cancelled.");
+        // A phone that closes the app meanwhile doesn't keep anyone waiting.
+        let mut phone = arrived(&hub, ready()).await;
+        two.send(&json!({"type": "task", "text": "c"})).await.unwrap();
+        assert_eq!(take(&mut two).await["type"], "queued");
+        assert_eq!(take(&mut phone).await["type"], "start");
+        drop(phone);
+        assert_eq!(take(&mut two).await["reason"], "refused");
+        assert!(!hub.state().starting);
     }
 
     #[tokio::test]

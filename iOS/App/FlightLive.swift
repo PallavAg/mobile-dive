@@ -893,6 +893,8 @@ import AVFAudio
             self.byAgent=false
             return self.fault.map {"\($0.title). \($0.message)"} ?? "Mobile Dive has to be open on the unlocked iPhone."
         }
+        // While the call it asked for is still starting.
+        next.onHangup={ [weak self] in if let self,self.byAgent {self.stop()} }
         agents=next
         next.start()
     }
