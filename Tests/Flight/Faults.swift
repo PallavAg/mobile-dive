@@ -171,6 +171,10 @@ import Foundation
             check(RelayRoute(bad)==nil,"\(bad) is no address")
         }
         for text in ["mac","mac:5000","fd7a::1","[fd7a::1]:5000"] {check(RelayRoute(text)?.text==text,"\(text) reads the same")}
+        func list(_ text:String)->[String]? {RelayRoute.list(text)?.map(\.text)}
+        check(list("mac.local, mac.tail.ts.net:5000")==["mac.local","mac.tail.ts.net:5000"],"several, in order")
+        check(list(" a,,b  a\n")==["a","b"] && list("fd7a::1, [fd7a::2]:5000")==["fd7a::1","[fd7a::2]:5000"],"spaces, repeats and IPv6")
+        check(list("")==nil && list(" , ")==nil && list("a, http://b")==nil,"one bad address is reported")
         let store=UserDefaults(suiteName:"flight.relay.test")!
         store.removePersistentDomain(forName:"flight.relay.test")
         check(!RelayRoute.on(in:store) && RelayRoute.chosen(in:store)==nil,"off at first")

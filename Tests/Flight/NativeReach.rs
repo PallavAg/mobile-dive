@@ -251,6 +251,31 @@ mod reach_tests {
     }
 
     #[test]
+    fn relays_are_tried_in_order() {
+        run(async {
+            let (limit, head) = (Duration::from_millis(600), Duration::from_millis(150));
+            let entry = |port| ("127.0.0.1".to_string(), port);
+            let (first, second) = (stand_in_relay(None).await, stand_in_relay(None).await);
+            let both = vec![entry(first.port()), entry(second.port())];
+            assert_eq!(find_relays(both.clone(), NO_FLAG, limit, head).await, (relay::READY, Some((0, first))));
+            // One that is gone is passed at once, a silent one after its head start.
+            let (gone, silent) = (entry(closed_port().await), entry(stand_in(Peer::Silent).await));
+            for bad in [gone.clone(), silent.clone()] {
+                let began = Instant::now();
+                assert_eq!(find_relays(vec![bad, entry(second.port())], NO_FLAG, limit, head).await, (relay::READY, Some((1, second))));
+                assert!(began.elapsed() < limit);
+            }
+            // The more telling of two failures is reported.
+            let one_way = entry(stand_in_relay(Some(3)).await.port());
+            assert_eq!(find_relays(vec![one_way, gone.clone()], NO_FLAG, limit, head).await, (relay::ONE_WAY, None));
+            assert_eq!(find_relays(vec![gone, silent], NO_FLAG, limit, head).await, (relay::ABSENT, None));
+            assert_eq!(find_relays(vec![], NO_FLAG, limit, head).await, (relay::ABSENT, None));
+            let raised = 1u8;
+            assert_eq!(find_relays(both, Flag(&raised as *const u8 as usize), limit, head).await.0, relay::CANCELLED);
+        });
+    }
+
+    #[test]
     fn a_relay_carries_every_connection() {
         run(async {
             let relay = Route::Relay(stand_in_relay(None).await);
