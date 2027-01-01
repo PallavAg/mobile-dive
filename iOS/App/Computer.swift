@@ -50,8 +50,9 @@ struct Computer: Codable, Equatable, Identifiable, Sendable {
     static func all(in store: UserDefaults = .standard) -> [Self] { list(store.data(forKey: key) ?? Data()) }
 
     /// A computer that is there already, which an address in common shows, is
-    /// brought up to date in its place. `relaying`: the owner wants its relay, if it
-    /// has one. Otherwise that is there to turn on.
+    /// brought up to date in its place. A code knows every address, so it
+    /// also joins entries that turn out to be the same computer. `relaying`: the
+    /// owner wants its relay, if it has one. Otherwise that is there to turn on.
     static func adding(_ new: Self, to list: [Self], relaying: Bool = true) -> [Self] {
         let mine = Set(new.hosts.map { $0.lowercased() })
         var list = list, next = new
@@ -65,7 +66,7 @@ struct Computer: Codable, Equatable, Identifiable, Sendable {
         next.agent = new.agent ?? old.agent
         if !relaying, old.relay != nil { next.relayOff = old.relayOff }
         list[place] = next
-        return list
+        return new.name.isEmpty ? list : list.filter { one in one.id == next.id || !one.hosts.contains { mine.contains($0.lowercased()) } }
     }
     func relaying(_ on: Bool) -> Self { var one = self; one.relayOff = on ? nil : true; return one }
     /// In front of `place`, or at the end without one.
