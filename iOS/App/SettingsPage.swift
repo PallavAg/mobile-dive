@@ -126,7 +126,7 @@ struct ConnectionPage: View {
                 step("Setup guide", "list.number", id: "guide", .guide)
             }
             FlightSection(footer: "A computer that connects back to this iPhone, so no VPN is needed on it. Both need to reach each other.\(RelayComputers.hint(computers))") {
-                Switch(title: "Use a relay", icon: "desktopcomputer", on: $relay)
+                Switch(title: "Use a relay", icon: "point.3.connected.trianglepath.dotted", on: $relay)
                 if relay { RelayComputers() }
             }
             if !relay {
