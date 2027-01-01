@@ -3,10 +3,11 @@ import Foundation
 /// Offline checks of the failure catalogue, port choice and connection plan.
 /// The driver, route and lookup are local stand-ins.
 @MainActor final class RecoveryTunnel {
-    var connected=true, shared=false, displaced=false
+    var connected=true, shared=false, relayed=false, displaced=false
+    static var relay=false
     var followed=[UInt16](), searches=[Bool](), starts=[UInt16](), closed=0
     static var made=[RecoveryTunnel]()
-    init(){Self.made.append(self)}
+    init(){relayed=Self.relay;shared=relayed;Self.made.append(self)}
     func start(service:UInt16) async throws {starts.append(service)}
     func close() async -> Bool {closed+=1;return true}
     func follow(_ port:UInt16) async {followed.append(port)}
@@ -65,6 +66,7 @@ import Foundation
         catalogue()
         try guide()
         ports()
+        relays()
         loads()
         try placement()
         await loopback()
@@ -101,6 +103,7 @@ import Foundation
         check(fault(.greeting,.timeout)==31,"silent port, nothing found")
         check(fault(.greeting,.timeout){$0.searched=true;$0.answeredForAll=true}==32,"another VPN answers for every port")
         check(fault(.dial,.refused){$0.cellularOnly=true}==30,"cellular only")
+        check(FlightFault.opening({var f=FlightFinding(last:.at(.dial,.refused));f.cellularOnly=true;f.throughRelay=true;return f}()).steps.allSatisfy{!$0.contains("Airplane")},"no Airplane Mode with a relay")
         check(fault(.dial,.refused){$0.localNetworkDenied=true}==10,"lookup blocked")
         check(fault(.dial,.refused){$0.localNetworkDenied=true;$0.searched=true}==31,"a full search needs no lookup")
         check(fault(.dial,.refused){$0.developerMode=false}==40,"Developer Mode explains the rest")
@@ -159,6 +162,23 @@ import Foundation
         check(!LoopbackProbe.isVPN([192,0,0,6]) && !LoopbackProbe.isVPN([10,7,0,2]) && !LoopbackProbe.isVPN([]),"system and own tunnels")
     }
 
+    static func relays() {
+        func parts(_ text:String)->String {RelayRoute(text).map{"\($0.host) \($0.port)"} ?? "none"}
+        check(parts(" macbook.local ")=="macbook.local 27042","a name")
+        check(parts("192.168.1.20:5000")=="192.168.1.20 5000","an address with a port")
+        check(parts("fd7a::1")=="fd7a::1 27042" && parts("[fd7a::1]:5000")=="fd7a::1 5000" && parts("fe80::1%en0")=="fe80::1%en0 27042","IPv6")
+        for bad in ["",":5000","host:","host:0","host:70000","host:x","http://host","a b","[fd7a::1","[fd7a::1]5000","host/path"] {
+            check(RelayRoute(bad)==nil,"\(bad) is no address")
+        }
+        for text in ["mac","mac:5000","fd7a::1","[fd7a::1]:5000"] {check(RelayRoute(text)?.text==text,"\(text) reads the same")}
+        let store=UserDefaults(suiteName:"flight.relay.test")!
+        store.removePersistentDomain(forName:"flight.relay.test")
+        check(!RelayRoute.on(in:store) && RelayRoute.chosen(in:store)==nil,"off at first")
+        for name in ["a","b","c","b","d","e"] {RelayRoute(name)!.worked(in:store)}
+        check(RelayRoute.known(in:store)==["e","d","b","c"],"the latest ones that worked")
+        store.removePersistentDomain(forName:"flight.relay.test")
+    }
+
     /// The app can close while Apple's code loads the AI. It tries twice, and again after a restart.
     static func loads() {
         let store=UserDefaults(suiteName:"mind.loads.test")!
@@ -215,6 +235,16 @@ import Foundation
         check(t.fault != nil && t.routes.count==1 && t.opens.count==1,"no background route restart")
         t=await connect(kind:.cellular,leave:{_ in preconditionFailure()},allowRecovery:false){_,_ in (.dial,.refused)}
         check(t.fault == .cellular,"background launch leaves network settings alone")
+
+        // A relay uses the same plan, without the steps it can't help with.
+        RecoveryTunnel.relay=true
+        t=await connect{_,_ in (.done,.none)}
+        check(t.fault==nil && t.path.facts["Route"]=="your relay","connected through a relay")
+        t=await connect(kind:.cellular,leave:{_ in preconditionFailure()}){_,_ in (.dial,.refused)}
+        check(t.fault == .cellularRelay && t.fault?.title==FlightFault.cellularRelay.title,"never asks for Airplane Mode")
+        t=await connect{_,_ in (.dial,.refused)}
+        check(t.fault?.title==FlightFault.notFound.title,"a missing service isn't blamed on a VPN")
+        RecoveryTunnel.relay=false
 
         // The report behind this change: 49152 accepts and never answers.
         t=await connect(adverts:[.init(port:58104,local:true)]){port,_ in port==58104 ? (.done,.none):(.greeting,.timeout)}

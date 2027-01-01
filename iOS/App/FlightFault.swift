@@ -89,12 +89,28 @@ extension FlightFault {
                 "Turn off **Mobile Dive Local**.",
                 "Come back and try again."])
 
+    static let relayAbsent = Self(code: 24, title: "Your relay didn’t answer",
+        message: "Mobile Dive found no relay at the address in Settings.",
+        steps: ["Start the relay on your computer and keep that computer awake.",
+                "Check the address in **Settings › Connection**. Both devices need to be on the same network.",
+                "To use the local VPN instead, turn off **Use a relay** there."])
+    static let relayOneWay = Self(code: 25, title: "Your relay can’t reach this iPhone",
+        message: "The relay answered, but it couldn’t connect back to this iPhone.",
+        steps: ["Use a network that lets devices reach each other. Guest networks often don’t.",
+                "If the relay is on a private network such as Tailscale, connect this iPhone to it.",
+                "To use the local VPN instead, turn off **Use a relay** in **Settings › Connection**."])
+
     // MARK: 30–39 Opening controls
     static let cellular = Self(code: 30, title: "Start once without cellular",
         message: "iOS won’t open its controls while cellular is the only network.",
         steps: ["Join Wi-Fi, or turn on **Airplane Mode** in Control Center.",
                 "Tap **Try again** and wait for Mobile Dive to connect.",
                 "Turn cellular back on when asked. The call keeps working."])
+    /// A relay can't be reached in Airplane Mode, so that isn't a way out.
+    static let cellularRelay = Self(code: 30, title: "Join Wi-Fi to start",
+        message: "iOS won’t open its controls while cellular is the only network.",
+        steps: ["Join Wi-Fi. It can be another network than your relay’s if both are on your private network.",
+                "Tap **Try again**."])
     static let notFound = Self(code: 31, title: "Restart to bring back controls",
         message: "iOS isn’t running the service that lets Mobile Dive tap and type. A restart usually fixes that.",
         steps: ["Restart your iPhone and unlock it.",
@@ -293,7 +309,7 @@ extension FlightFault {
 
     /// Every fixed entry, for tests and for checking the guide.
     static let all: [Self] = [.localNetwork, .pairWiFi, .pairTimeout, .pairDeclined, .pairLocked, .pairSaved, .pairSetup,
-        .vpnPermission, .vpnStart, .vpnLost, .vpnStop,
+        .vpnPermission, .vpnStart, .vpnLost, .vpnStop, .relayAbsent, .relayOneWay,
         .cellular, .notFound, .occupied, .pairingRejected, .identity, .verification, .tunnel, .services, .locked, .internalProblem,
         .developerMode, .supportWiFi, .download, .storage, .integrity, .request, .apple, .denied, .install, .settling, .existing, .inventory, .paused,
         .foreground, .panelOpen, .networkChange, .home, .setupTimeout, .restoreCellular,
@@ -356,6 +372,8 @@ struct FlightFinding: Equatable, Sendable {
     var withoutWiFi = false
     /// The owner's own VPN carried the connection.
     var throughVPN = false
+    /// A relay on another computer did.
+    var throughRelay = false
     /// Nothing answered before the last restart either.
     var restarted = false
 }
@@ -374,7 +392,7 @@ extension FlightFault {
         case .listener, .transport: return .tunnel
         case .discovery: return .services
         case .refused, .unreachable, .timeout, .silent:
-            if finding.cellularOnly { return .cellular }
+            if finding.cellularOnly { return finding.throughRelay ? .cellularRelay : .cellular }
             if finding.answeredForAll { return .occupied }
             if finding.localNetworkDenied && !finding.searched { return .localNetwork }
             return missing(finding)

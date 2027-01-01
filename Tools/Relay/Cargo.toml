@@ -1,0 +1,12 @@
+[package]
+name = "dive-relay"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+socket2 = "0.6"
+
+[profile.release]
+strip = true

@@ -161,7 +161,7 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
 @MainActor class RecoveryTunnel {
     func close()async->Bool {trace.append("route-off");return true}
     var connected:Bool {scenario != .routeLost}
-    let shared=false,displaced=false
+    let shared=false,relayed=false,displaced=false
     func progress()async->Int {0}
     func follow(_ port:UInt16)async {}
     func search(_ on:Bool)async {}

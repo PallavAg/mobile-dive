@@ -13,5 +13,5 @@ swiftc -swift-version 5 -parse-as-library iOS/App/TapReceipt.swift iOS/App/Fligh
 "$work/test-boundary"
 # Failure catalogue, port choice and the real connection plan.
 sed 's/DeveloperMode.enabled()/Optional(true)/' iOS/App/FlightConnector.swift > "$work/Connector.swift"
-swiftc -swift-version 5 -parse-as-library iOS/App/{FlightOpening,FlightFault,FlightPort,MindLoads}.swift iOS/Mind/Sources/DiveMind/Placement.swift "$work/Connector.swift" Tests/Flight/Faults.swift -o "$work/test-faults"
+swiftc -swift-version 5 -parse-as-library iOS/App/{FlightOpening,FlightFault,FlightPort,RelayRoute,MindLoads}.swift iOS/Mind/Sources/DiveMind/Placement.swift "$work/Connector.swift" Tests/Flight/Faults.swift -o "$work/test-faults"
 "$work/test-faults"

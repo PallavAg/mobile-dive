@@ -114,17 +114,35 @@ struct ConnectionPage: View {
     let go: (SettingsStep) -> Void
     @State private var removing = false
     @AppStorage(ControlVPN.key) private var switchVPN = ControlVPN.defaultValue
+    @AppStorage(RelayRoute.onKey) private var relay = false
+    @AppStorage(RelayRoute.addressKey) private var address = ""
     var body: some View {
         ChoicePage(title: "Connection") {
-            FlightSection(footer: paired ? "Checks use a local VPN, which may disconnect yours." : nil) {
+            FlightSection(footer: paired && !relay ? "Checks use a local VPN, which may disconnect yours." : nil) {
                 if paired {
                     step("Check connection", "checkmark.circle", id: "check", .check)
                     step("Test one tap", "hand.tap", id: "test", .test)
                 }
                 step("Setup guide", "list.number", id: "guide", .guide)
             }
-            FlightSection(footer: "For calls that start outside the app. Off, they fail while another VPN is on.") {
-                Switch(title: "Replace another VPN", icon: "network", on: $switchVPN)
+            FlightSection(footer: relay && !address.isEmpty && RelayRoute(address) == nil ? "That isn’t a name or address. Add a port after a colon if it isn’t 27042."
+                : "A computer that connects back to this iPhone, so no VPN is needed on it. Both need to reach each other.") {
+                Switch(title: "Use a relay", icon: "desktopcomputer", on: $relay)
+                if relay {
+                    TextField("Name or address", text: $address).font(.body.monospaced())
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).submitLabel(.done)
+                        .padding(.horizontal, 18).padding(.vertical, 14)
+                        .accessibilityLabel("Relay address").accessibilityIdentifier("relay.address")
+                    ForEach(RelayRoute.known().filter { $0 != address }, id: \.self) { known in
+                        Button { address = known } label: { FlightRow(title: LocalizedStringKey(known), icon: "clock") { EmptyView() } }
+                            .buttonStyle(RowButton())
+                    }
+                }
+            }
+            if !relay {
+                FlightSection(footer: "For calls that start outside the app. Off, they fail while another VPN is on.") {
+                    Switch(title: "Replace another VPN", icon: "network", on: $switchVPN)
+                }
             }
             if paired {
                 FlightSection(footer: "Pair again if iOS stops accepting this iPhone.") {

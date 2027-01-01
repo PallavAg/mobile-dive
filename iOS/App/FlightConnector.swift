@@ -43,7 +43,7 @@ import Foundation
         try host.check()
         finding.localNetworkDenied=hints.denied
         finding.developerMode=DeveloperMode.enabled()
-        path.fact("Route",route.shared ? "your VPN":"Mobile Dive Local")
+        path.fact("Route",route.relayed ? "your relay":route.shared ? "your VPN":"Mobile Dive Local")
         if route.displaced {path.fact("Other VPN","was connected")}
         path.fact("Developer Mode",finding.developerMode.map{$0 ? "on":"off"} ?? "not reported")
         path.fact("Pairing service",hints.denied ? "Local Network is off" :
@@ -58,7 +58,8 @@ import Foundation
             throw fault()
         }
         if attempt.opening.wrongDoor,path.kind == .cellular {
-            guard let leave=host.leaveCellular else {finding.cellularOnly=true;throw fault()}
+            // In Airplane Mode the relay would be out of reach too.
+            guard !route.relayed,let leave=host.leaveCellular else {finding.cellularOnly=true;throw fault()}
             try await leave()
             attempt=try await again(pairing,after:850)
             if attempt.opening.wrongDoor {attempt=try await again(pairing,after:1000)}
@@ -84,7 +85,8 @@ import Foundation
 
     private func fault()->FlightFault {
         finding.withoutWiFi=[.offline,.other].contains(path.kind)
-        finding.throughVPN=route.shared
+        finding.throughVPN=route.shared && !route.relayed
+        finding.throughRelay=route.relayed
         // Only a full search shows that the service is missing.
         if finding.searched,FlightFault.opening(finding) == .notFound {finding.restarted=FlightPort.missing()}
         return .opening(finding).traced(finding.last.line+(finding.searched ? " · searched":"")+(finding.restarted ? " · also before a restart":""))

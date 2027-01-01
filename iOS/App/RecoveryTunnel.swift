@@ -5,11 +5,14 @@ import Foundation
 /// provider's settings. No connect-on-demand.
 ///
 /// iOS runs one VPN at a time, so starting ours replaces the owner's. When a
-/// VPN they already run returns 10.7.0.1 to this phone, use it as it is.
+/// VPN they already run returns 10.7.0.1 to this phone, use it as it is. With a
+/// relay on another computer, no VPN is touched at all.
 @MainActor final class RecoveryTunnel {
     static let providerID=(Bundle.main.bundleIdentifier ?? "io.github.pallavag.skydive.live")+".route"
     private var session:NETunnelProviderSession?
     private(set) var shared=false
+    /// Another computer carries the connection, see RelayRoute.
+    private(set) var relayed=false
     /// Another VPN was up when ours started, so iOS has disconnected it.
     private(set) var displaced=false
     private static func existing() async throws -> NETunnelProviderManager? {
@@ -45,7 +48,7 @@ import Foundation
             guard await Self.settle(prior) else {throw FlightFault.vpnStop}
             session=nil
         }
-        shared=false
+        shared=false;relayed=false
         let manager:NETunnelProviderManager
         do {
             let current=try await Self.existing()
@@ -56,6 +59,9 @@ import Foundation
                 guard await Self.settle(old) else {throw FlightFault.vpnStop}
             }
             try Task.checkCancellation()
+            #if DIVE_FLIGHT
+            if try await useRelay() {return}
+            #endif
             displaced=LoopbackProbe.hasVPN()
             if displaced {
                 let returns:Bool
@@ -170,6 +176,28 @@ import Foundation
 
 #if DIVE_FLIGHT
 extension RecoveryTunnel {
+    /// True when the owner's relay is ready. A relay that fails is reported, and
+    /// never replaced by the VPN that the owner chose to do without.
+    private func useRelay() async throws -> Bool {
+        guard RelayRoute.on() else {
+            _=await RelayLink.choose(nil)
+            return false
+        }
+        guard let relay=RelayRoute.chosen() else {throw FlightFault.relayAbsent}
+        displaced=false
+        switch await RelayLink.choose(relay) {
+        case .ready:break
+        case .oneWay:throw FlightFault.relayOneWay
+        case .cancelled:throw CancellationError()
+        case .absent:
+            try Task.checkCancellation()
+            throw FlightFault.relayAbsent
+        }
+        try Task.checkCancellation()
+        relay.worked()
+        shared=true;relayed=true
+        return true
+    }
     var connected:Bool { shared || session?.status == .connected }
     /// An observation failure must never hold up cancelling or stopping the VPN.
     /// Every answer also renews the route, which ends by itself without its app.
@@ -204,6 +232,27 @@ extension RecoveryTunnel {
                 reply.finish(nil)
             }
         }
+    }
+}
+
+/// The native side keeps the relay for every later connection.
+private final class RelayLink:@unchecked Sendable {
+    enum Answer:Int32 {case ready=0,absent,oneWay,cancelled}
+    private static let queue=DispatchQueue(label:"Mobile Dive • relay")
+    private let stop=UnsafeMutablePointer<UInt8>.allocate(capacity:1)
+    private init(){stop.initialize(to:0)}
+    deinit {stop.deinitialize(count:1);stop.deallocate()}
+
+    static func choose(_ relay:RelayRoute?) async -> Answer {
+        let link=RelayLink()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { reply in
+                queue.async {
+                    let code=relay.map {flight_reach_relay($0.host,$0.port,link.stop)} ?? flight_reach_relay(nil,0,nil)
+                    reply.resume(returning:Answer(rawValue:code) ?? .absent)
+                }
+            }
+        } onCancel: {rr_flag_raise(link.stop)}
     }
 }
 

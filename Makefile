@@ -14,3 +14,4 @@ extended:
 	bash Tests/Flight/Applications.sh
 	bash Tests/Flight/NativeImage.sh
 	bash Tests/Flight/NativeReach.sh
+	cd Tools/Relay && cargo test --locked --target-dir ../../build/Relay
