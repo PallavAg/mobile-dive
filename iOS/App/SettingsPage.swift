@@ -63,6 +63,10 @@ struct SettingsPage: View {
                         .buttonStyle(RowButton()).accessibilityIdentifier("flight.start." + way.rawValue)
                 }
             }
+            FlightSection(footer: "Agents on your computer can give tasks during a call.") {
+                NavigationLink { AgentsPage() } label: { FlightRow(title: "Agents", icon: "terminal") { RowArrow() } }
+                    .buttonStyle(RowButton()).accessibilityIdentifier("settings.agents")
+            }
             FlightSection(title: "Help") {
                 NavigationLink { ConnectionPage(paired: paired, go: go) } label: { FlightRow(title: "Connection", icon: "antenna.radiowaves.left.and.right") { RowArrow(value: paired ? "Paired" : nil) } }
                     .buttonStyle(RowButton()).accessibilityIdentifier("settings.connection")

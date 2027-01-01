@@ -67,6 +67,7 @@ import Foundation
         try guide()
         ports()
         relays()
+        agents()
         loads()
         try placement()
         await loopback()
@@ -177,6 +178,54 @@ import Foundation
         for name in ["a","b","c","b","d","e"] {RelayRoute(name)!.worked(in:store)}
         check(RelayRoute.known(in:store)==["e","d","b","c"],"the latest ones that worked")
         store.removePersistentDomain(forName:"flight.relay.test")
+    }
+
+    /// Tasks from another agent: its computer's code, and where an answer ends.
+    static func agents() {
+        let secret=Data((0..<64).map{UInt8($0)}),text=secret.base64EncodedString().replacingOccurrences(of:"+",with:"-").replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"=",with:"")
+        let code=AgentCode(" dive1.\(text)@mac.local,100.64.0.1:27043\n")
+        check(code?.hosts==["mac.local","100.64.0.1"] && code?.port==27043 && code?.pin==secret.prefix(32) && code?.token==secret.suffix(32),"a code")
+        check(code?.shown=="ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8","the token as the computer reads it")
+        check(code?.fits(certificate:Data("other".utf8))==false,"another certificate")
+        for bad in ["","dive1.@mac:1","dive1.\(text)@mac","dive1.\(text)@:1","dive1.\(text)@mac:0","dive1.\(text)@a,,b:1","dive1.\(text.dropLast(4))@mac:1","dive2.\(text)@mac:1","dive1.\(text)@http://mac:1"] {
+            check(AgentCode(bad)==nil,"no code")
+        }
+        check(AgentTurn.words("  ")==nil && AgentTurn.words(String(repeating:"x",count:3201))==nil,"no task")
+        check(AgentTurn.words(String(repeating:"x",count:3200))!.utf8.count<=4000,"the longest task fits in one message")
+        for (words,end) in [("Done: it is on",true),("**Done:** it is on",true),("All set.\nStuck: no Wi-Fi",true),("Done with the first part",false),("I'm not done: wait",false)] {
+            check(AgentTurn.marked(words)==end,words)
+        }
+        // An answer that grows, steps in between, then the marked one.
+        var t=AgentTurn(id:1,at:100)
+        check(t.tick(at:130,busyAt:0).isEmpty && t.said("Opening",at:130).isEmpty && t.said("Opening Tailmux",at:130.3).isEmpty,"still writing")
+        check(t.tick(at:130.5,busyAt:0).isEmpty && t.tick(at:131,busyAt:130.3)==[.said("Opening Tailmux")],"one answer")
+        check(t.said("Opening Tailmux",at:131.2).isEmpty && t.tick(at:150,busyAt:149).isEmpty,"steps go on")
+        check(t.said("Done: it is on",at:151).isEmpty && t.tick(at:151.7,busyAt:151)==[.said("Done: it is on")],"the last answer")
+        check(t.tick(at:151.8,busyAt:151).isEmpty && t.tick(at:152.1,busyAt:151)==[.done("end")] && t.tick(at:200,busyAt:151).isEmpty,"ends once")
+        t=AgentTurn(id:1,at:0)
+        check(t.said("One",at:1).isEmpty && t.said("Two",at:1.1)==[.said("One")],"another answer")
+        check(t.tick(at:2,busyAt:1.1)==[.said("Two")] && t.tick(at:16,busyAt:1.1).isEmpty && t.tick(at:16.2,busyAt:1.1)==[.done("end")],"silence ends an unmarked answer")
+        t=AgentTurn(id:1,at:0)
+        _=t.said("Which account?",at:1)
+        check(t.tick(at:2,busyAt:1)==[.said("Which account?")] && t.tick(at:4.1,busyAt:1)==[.done("end")],"a question for the agent")
+        t=AgentTurn(id:1,at:0)
+        check(t.asked("Pay?",at:5)==[.waiting("Pay?")] && t.tick(at:80,busyAt:0).isEmpty,"the owner decides, however long")
+        check(t.asked(nil,at:81).isEmpty && t.tick(at:140,busyAt:81).isEmpty && t.tick(at:141.1,busyAt:81)==[.done("silent")],"no answer at all")
+        t=AgentTurn(id:1,at:0)
+        check(t.tick(at:901,busyAt:900)==[.done("timeout")],"never endless")
+        // A correction reopens an answer that was about to end the task.
+        t=AgentTurn(id:1,at:0)
+        _=t.said("Done: it is off",at:1)
+        check(t.joined(at:1.2)==[.said("Done: it is off")] && t.added==1 && t.tick(at:10,busyAt:1).isEmpty,"goes on with what was added")
+        check(t.said("Done: now it is on",at:11).isEmpty && t.tick(at:11.7,busyAt:11)==[.said("Done: now it is on")] && t.tick(at:12.1,busyAt:11)==[.done("end")],"and ends with the next answer")
+        check(AgentTurn.more(" ")==nil && AgentTurn.more(String(repeating:"x",count:3200))!.utf8.count<=4000,"an addition fits")
+        for (words,note) in [("To agent: rebuild it","rebuild it"),("**To the agent:** rebuild it","rebuild it"),("OK.\nTo agent: a\nb","a\nb"),("I passed it to agent: fine",nil),("Done: it is on",nil)] as [(String,String?)] {
+            check(AgentNotes.text(words)==note,"\(words) is \(note ?? "no note")")
+        }
+        var n=AgentNotes()
+        check(n.take("To agent: re",at:1) && n.take("To agent: rebuild",at:1.3) && n.tick(at:1.5)==nil && n.tick(at:2)=="rebuild","one note once it is written")
+        check(n.take("To agent: rebuild",at:2.5) && n.tick(at:4)==nil && !n.take("Done: x",at:5),"not twice")
+        check(n.take("To agent: rebuild",at:20) && n.tick(at:21)=="rebuild","the same request later")
     }
 
     /// The app can close while Apple's code loads the AI. It tries twice, and again after a restart.

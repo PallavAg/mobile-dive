@@ -1,0 +1,19 @@
+[package]
+name = "dive-agent"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+getrandom = { version = "0.3", features = ["std"] }
+if-addrs = "0.13"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "io-std", "sync", "time", "macros", "signal"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
+
+[profile.release]
+strip = true

@@ -18,6 +18,8 @@ iOS runs a pairing service that accepts connections from paired hosts. It takes 
 
 The packet tunnel follows the service to its current port and keeps the last four follow-up tunnels, so a replacement connection can open during a session. If a VPN the owner already runs returns 10.7.0.1 to this phone, the app proves it with a random value sent to its own listener and uses that route instead of starting its own. With a relay chosen in Settings, the app starts no VPN: each connection goes to `Tools/Relay` on another computer, which connects back to the address it came from. The same kind of random value proves that route first.
 
+`AgentLink.swift` connects out to `Tools/Agent` while a call is live, if the owner paired a computer. It passes on words only, as if they were typed in the reply field. `AgentTurn` decides where an answer ends.
+
 ## Preparation
 
 The setup guide checks developer support over an authenticated connection. Only a confirmed missing image starts an installation. From build 23 that needs no extra tap. The setup screen says before it starts that Mobile Dive may download the files and send Apple device details. The download runs before the local VPN starts, so it can use the owner’s own VPN. It continues partial files, falls back from GitHub to jsDelivr and keeps finished files for another try. The app verifies pinned files from the community mirror, obtains device-specific authorization from Apple and reopens the connection to check installation. A delayed mount may need a fresh inventory check. A stale pairing and a temporary network failure have different recovery paths.

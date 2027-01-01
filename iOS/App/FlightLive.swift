@@ -62,6 +62,7 @@ import AVFAudio
     private var link:FlightPath?
     private var restoreData=false
     private var connector:FlightConnector?
+    private var agents:AgentLink?
     private var ticket=UUID()
     private var driver:FlightDriver?
     private var tunnel:RecoveryTunnel?
@@ -707,6 +708,7 @@ import AVFAudio
             guard let self,self.ticket==id else {return}
             self.lastAnswer=value
             self.notices.answer(value)
+            self.agents?.said(value)
         }
         service.onStep={ [weak self] event in
             guard let self,self.ticket==id,!self.recovery.paused else {return}
@@ -726,6 +728,7 @@ import AVFAudio
         service.onAsk={ [weak self] request in
             guard let self,self.ticket==id,self.phase == .live else {return false}
             self.ask=request
+            self.agents?.asked(request.text)
             self.speak("Is this OK? "+request.text)
             if self.app.applicationState != .active,await !self.desk.show(request) {await self.comeForward()}
             return self.ticket==id
@@ -734,6 +737,7 @@ import AVFAudio
             guard let self,self.ask?.id==request.id || self.ask==nil else {return}
             self.ask=nil
             self.desk.withdraw()
+            self.agents?.asked(nil)
         }
         service.onTrouble={ [weak self] note in
             if self?.ticket==id {self?.link?.mark("skydive-said",note:note)}
@@ -825,6 +829,24 @@ import AVFAudio
         audit("live")
         tell(top)
         supervise(id)
+        joinAgents(id)
+    }
+    /// Only once the owner shares the screen and the call is up.
+    private func joinAgents(_ id:UUID) {
+        guard agents==nil,AgentChoice.on(),let code=AgentVault.read() else {return}
+        let next=AgentLink(code)
+        next.onTask={ [weak self] words in
+            guard let self,self.ticket==id,self.ready(id),self.ask==nil else {return false}
+            return self.reply(words)
+        }
+        next.onStop={ [weak self] in
+            guard let self,self.ticket==id else {return}
+            self.session?.fence()
+            _=self.session?.say("Stop now, and leave the screen as it is.")
+        }
+        agents=next
+        next.start()
+        link?.mark("agents-on")
     }
     /// Without the app in front, a report of steps says little.
     private func tell(_ front:Int32) {
@@ -940,7 +962,7 @@ import AVFAudio
     /// Nobody has asked for anything lately. Until then the local route, which
     /// ends without its app, is told once a minute that the call goes on.
     private func forgotten()->Bool {
-        if ask != nil || voice.talking {askedAt=now}
+        if ask != nil || voice.talking || agents?.holds==true {askedAt=now}
         if QuietLimit.over(now-max(askedAt,session?.busyAt ?? 0),sound:level>0.2) {return true}
         if now-renewedAt>=60 {
             renewedAt=now
@@ -959,6 +981,7 @@ import AVFAudio
             return
         }
         activeSeconds=Int(now-started)
+        agents?.tick(busyAt:session?.busyAt ?? 0)
         if forgotten() {finish(nil,code:"quiet");return}
         if let capture,now-capture.lastAudioAt>MicWatch.limit+2 {finish(.noMedia,code:"audio-stopped");return}
         // Dialled again while Mobile Dive was open, so it couldn't listen yet.
@@ -1045,6 +1068,7 @@ import AVFAudio
             notices.finish(message)
         }
         voice.finish()
+        agents?.close();agents=nil
         ticket=UUID()
         app.isIdleTimerDisabled=false
         phase = .stopping
