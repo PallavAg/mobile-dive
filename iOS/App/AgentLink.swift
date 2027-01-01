@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// The connection to Tools/Agent during one call. This phone connects out, to a
+/// The connection to Tools/Dive during one call. This phone connects out, to a
 /// certificate it knows, and ends it with the call. Nothing here is logged.
 @MainActor final class AgentLink {
     /// Gives a task to the AI that is on the call. False when it can't take one.

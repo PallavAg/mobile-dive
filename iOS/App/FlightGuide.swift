@@ -20,7 +20,7 @@ struct FlightGuide: View {
     @State private var recheck = false
     /// Nothing until the owner picks. Then true for a relay, false for the VPN.
     @AppStorage(RelayRoute.onKey) private var picked: Bool?
-    @AppStorage(RelayRoute.addressKey) private var address = ""
+    @AppStorage(Computer.key) private var computers = Data()
     private var relay: Bool { picked ?? false }
     private var busy: Bool { device.pairing || device.busy || model.phase != .idle || model.signingIn }
     private var repair: Bool { model.needsPairing || device.repairSuggested }
@@ -81,7 +81,7 @@ struct FlightGuide: View {
                     note: "Independent app. Sign-in may say Codex.")
         }
         return Page(title: "Check your iPhone", words: "Pick how Skydive connects, then make sure it can tap and type here.",
-            steps: relay ? ["Start the relay on your computer.", "Enter the computer’s name or address above.", "Tap **Check connection**."]
+            steps: relay ? ["Start the relay on your computer.", "Run **dive pair** on it and paste the code above, or type its address.", "Tap **Check connection**."]
                 : ["Tap **Check connection**.", "If iOS asks to add a VPN, tap **Allow** and enter your passcode.", "Keep Mobile Dive open until it’s done."],
             note: "Setup may download 20.5 MB and send device details to Apple.")
     }
@@ -180,11 +180,11 @@ struct FlightGuide: View {
         .padding(.horizontal, 24).padding(.top, 34).padding(.bottom, 20)
     }
     private var ways: some View {
-        FlightSection(footer: relay && RelayAddress.wrong(address) ? RelayAddress.hint : nil) {
+        FlightSection {
             way("VPN on this iPhone", "Nothing else to set up. It may disconnect your own VPN.", "network", id: "vpn", relay: false)
             way("Relay on your computer", "No VPN is added. The computer has to be on and in reach.", "desktopcomputer", id: "relay", relay: true)
             if relay {
-                RelayAddress(address: $address)
+                RelayComputers()
                 Link(destination: FlightFault.relayGuide) { FlightRow(title: "How to start a relay", icon: "book") { RowArrow(leaves: true) } }
                     .buttonStyle(RowButton()).accessibilityIdentifier("flight.way.guide")
             }
@@ -290,7 +290,7 @@ struct FlightGuide: View {
             button("Download and install", "prepare", action: model.prepareControls)
         } else if !verified {
             button("Check connection", "verify", action: check)
-                .disabled(relay && RelayRoute.list(address) == nil)
+                .disabled(relay && Computer.list(computers).flatMap(\.relays).isEmpty)
         } else if !model.signedIn {
             account
         } else {

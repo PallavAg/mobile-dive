@@ -183,10 +183,10 @@ extension RecoveryTunnel {
             _=await RelayLink.choose([])
             return false
         }
-        guard let relays=RelayRoute.chosen() else {throw FlightFault.relayAbsent}
+        let relays=RelayRoute.chosen()
+        guard !relays.isEmpty else {throw FlightFault.relayAbsent}
         displaced=false
-        let (answer,place)=await RelayLink.choose(relays)
-        switch answer {
+        switch await RelayLink.choose(relays) {
         case .ready:break
         case .oneWay:throw FlightFault.relayOneWay
         case .cancelled:throw CancellationError()
@@ -195,7 +195,6 @@ extension RecoveryTunnel {
             throw FlightFault.relayAbsent
         }
         try Task.checkCancellation()
-        if relays.indices.contains(place) {relays[place].worked()}
         shared=true;relayed=true
         return true
     }
@@ -244,16 +243,15 @@ private final class RelayLink:@unchecked Sendable {
     private init(){stop.initialize(to:0)}
     deinit {stop.deinitialize(count:1);stop.deallocate()}
 
-    /// The answer, and which relay it was. An empty list goes back to the local route.
-    static func choose(_ relays:[RelayRoute]) async -> (Answer,Int) {
+    /// An empty list goes back to the local route.
+    static func choose(_ relays:[RelayRoute]) async -> Answer {
         let link=RelayLink()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { reply in
                 queue.async {
-                    var place:UInt32=0
                     let text=relays.map {"\($0.host) \($0.port)"}.joined(separator:"\n")
-                    let code=relays.isEmpty ? flight_reach_relay(nil,nil,nil):flight_reach_relay(text,link.stop,&place)
-                    reply.resume(returning:(Answer(rawValue:code) ?? .absent,Int(place)))
+                    let code=relays.isEmpty ? flight_reach_relay(nil,nil):flight_reach_relay(text,link.stop)
+                    reply.resume(returning:Answer(rawValue:code) ?? .absent)
                 }
             }
         } onCancel: {rr_flag_raise(link.stop)}

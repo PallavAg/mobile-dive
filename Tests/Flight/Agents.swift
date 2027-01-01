@@ -2,7 +2,7 @@ import Foundation
 
 @main @MainActor struct AgentChecks {
     static var agent=""
-    /// Runs dive-agent beside this process, which plays the phone.
+    /// Runs dive beside this process, which plays the phone.
     static func run(_ words:[String],input:[String]?=nil,answers:Int=1,stopAfter:Double?=nil) async throws -> (out:String,code:Int32) {
         let task=Process(),out=Pipe(),feed=Pipe()
         task.executableURL=URL(fileURLWithPath:agent);task.arguments=words
@@ -27,7 +27,10 @@ import Foundation
         task.waitUntilExit()
         return (text,task.terminationStatus)
     }
-    static func read(_ path:String)throws->AgentCode {AgentCode(try String(contentsOfFile:path,encoding:.utf8))!}
+    static func read(_ path:String)throws->AgentCode {
+        let text=try String(contentsOfFile:path,encoding:.utf8)
+        return AgentCode(computer:Computer(code:text)!,secret:AgentCode.secret(in:text)!)!
+    }
 
     static func main() async throws {
         agent=CommandLine.arguments[1]
@@ -37,13 +40,8 @@ import Foundation
         // Another computer's code: neither its certificate nor its token fits.
         let stranger=AgentLink(bad);stranger.start()
         // The right certificate with a wrong token.
-        let text=try String(contentsOfFile:CommandLine.arguments[2],encoding:.utf8),other=try String(contentsOfFile:CommandLine.arguments[3],encoding:.utf8)
-        func secret(_ s:String)->Data {
-            let t=s.dropFirst(6).prefix{$0 != "@"}.replacingOccurrences(of:"-",with:"+").replacingOccurrences(of:"_",with:"/")
-            return Data(base64Encoded:t+"==")!
-        }
-        let mixed=(secret(text).prefix(32)+secret(other).suffix(32)).base64EncodedString().replacingOccurrences(of:"+",with:"-").replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"=",with:"")
-        let thief=AgentLink(AgentCode("dive1.\(mixed)@127.0.0.1:\(good.port)")!);thief.start()
+        let computer=Computer(code:try String(contentsOfFile:CommandLine.arguments[2],encoding:.utf8))!
+        let thief=AgentLink(AgentCode(computer:computer,secret:good.pin+bad.token)!);thief.start()
         try await Task.sleep(for:.seconds(1))
         r=try await run(["status"])
         precondition(r.out.contains("No call"),"only the paired phone connects: \(r.out)")

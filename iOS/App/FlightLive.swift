@@ -707,7 +707,7 @@ import AVFAudio
         service.onAnswer={ [weak self] value in
             guard let self,self.ticket==id else {return}
             self.lastAnswer=value
-            self.notices.answer(value)
+            self.notices.answer(value,quiet:self.agents != nil && AgentNotes.text(value) != nil)
             self.agents?.said(value)
         }
         service.onStep={ [weak self] event in
