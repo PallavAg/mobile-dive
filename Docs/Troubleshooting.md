@@ -45,7 +45,7 @@ We don’t know another way in this version. Leave Shadowrocket as it was and Mo
 iOS refuses control connections that come from the iPhone itself. Mobile Dive Local works around that on the phone. A relay does it from another computer: the app connects to the relay, and the relay connects back. No VPN starts, and one you already use stays on. Your voice, the screen and the AI don’t go through the relay.
 
 1. On a Mac or Linux computer with Rust, run `cargo run --release` in `Tools/Relay` of this repository. Keep the computer awake.
-2. In Mobile Dive, open Settings → Connection, turn on **Use a relay** and enter the computer’s name or address, such as `macbook.local`.
+2. In Mobile Dive, open Settings → Connection, turn on **Use a relay** and enter the computer’s name or address, such as `macbook.local`. Several work too, separated by commas and in order of preference: `macbook.local, macbook.example.ts.net` uses the Mac directly at home and through Tailscale elsewhere.
 3. Tap **Check connection**. The report then says `Route: your relay`.
 
 The computer and the iPhone must be able to reach each other. The same Wi-Fi works unless it separates devices, as guest networks do. A private network such as Tailscale also works, with its VPN on. A public server doesn’t work, because it can’t connect to a phone behind a router. iOS still needs Wi-Fi to accept the connection.

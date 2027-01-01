@@ -180,12 +180,13 @@ extension RecoveryTunnel {
     /// never replaced by the VPN that the owner chose to do without.
     private func useRelay() async throws -> Bool {
         guard RelayRoute.on() else {
-            _=await RelayLink.choose(nil)
+            _=await RelayLink.choose([])
             return false
         }
-        guard let relay=RelayRoute.chosen() else {throw FlightFault.relayAbsent}
+        guard let relays=RelayRoute.chosen() else {throw FlightFault.relayAbsent}
         displaced=false
-        switch await RelayLink.choose(relay) {
+        let (answer,place)=await RelayLink.choose(relays)
+        switch answer {
         case .ready:break
         case .oneWay:throw FlightFault.relayOneWay
         case .cancelled:throw CancellationError()
@@ -194,7 +195,7 @@ extension RecoveryTunnel {
             throw FlightFault.relayAbsent
         }
         try Task.checkCancellation()
-        relay.worked()
+        if relays.indices.contains(place) {relays[place].worked()}
         shared=true;relayed=true
         return true
     }
@@ -243,13 +244,16 @@ private final class RelayLink:@unchecked Sendable {
     private init(){stop.initialize(to:0)}
     deinit {stop.deinitialize(count:1);stop.deallocate()}
 
-    static func choose(_ relay:RelayRoute?) async -> Answer {
+    /// The answer, and which relay it was. An empty list goes back to the local route.
+    static func choose(_ relays:[RelayRoute]) async -> (Answer,Int) {
         let link=RelayLink()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { reply in
                 queue.async {
-                    let code=relay.map {flight_reach_relay($0.host,$0.port,link.stop)} ?? flight_reach_relay(nil,0,nil)
-                    reply.resume(returning:Answer(rawValue:code) ?? .absent)
+                    var place:UInt32=0
+                    let text=relays.map {"\($0.host) \($0.port)"}.joined(separator:"\n")
+                    let code=relays.isEmpty ? flight_reach_relay(nil,nil,nil):flight_reach_relay(text,link.stop,&place)
+                    reply.resume(returning:(Answer(rawValue:code) ?? .absent,Int(place)))
                 }
             }
         } onCancel: {rr_flag_raise(link.stop)}
