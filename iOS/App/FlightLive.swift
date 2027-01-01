@@ -658,7 +658,7 @@ import AVFAudio
                     if fromControl {
                         try await self.openFromControl(id)
                     } else {
-                        try await self.waitActive(id,limit:36)
+                        try await self.leavePanel(id)
                         try self.check(id)
                         guard let control=self.driver,let path=self.link,self.tunnel?.connected==true else {throw FlightFault.vpnLost}
                         try await self.verifyFront(id,control:control,path:path)
@@ -788,6 +788,23 @@ import AVFAudio
             } catch is CancellationError {}
             catch {self.dropped(id,next,self.readable(error),code:"rejoin-failed")}
         }
+    }
+    /// Close iOS's sharing panel for the owner. If it stays, the steps on screen
+    /// still say how. A phone with two screens may have it elsewhere.
+    private func leavePanel(_ id:UUID) async throws {
+        var gate=StartGate(),panel=SharePanelTap(at:now)
+        let end=now+36
+        while now<end {
+            try check(id)
+            let active=app.applicationState == .active
+            if gate.sample(active:active,at:now) {return}
+            if let driver,driver.pose?.folds != true,app.applicationState == .inactive,panel.due(active:active,at:now) {
+                let sent=await driver.tapBesidePanel(before:now+0.5)
+                link?.mark(sent ? "panel-tap":"panel-tap-failed")
+            }
+            try await Task.sleep(for:.milliseconds(75))
+        }
+        throw FlightFault.panelOpen
     }
     private func home(_ id:UUID)async throws {
         try check(id)
