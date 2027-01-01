@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// The connection to Tools/Agent during one call, and before it while the app is
+/// The connection to Tools/Dive during one call, and before it while the app is
 /// open and agents may start calls. This phone connects out, to a certificate it
 /// knows. Nothing here is logged.
 @MainActor final class AgentLink {

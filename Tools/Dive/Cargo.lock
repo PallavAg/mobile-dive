@@ -200,7 +200,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "dive-agent"
+name = "dive"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
@@ -209,6 +209,7 @@ dependencies = [
  "rcgen",
  "serde_json",
  "sha2",
+ "socket2",
  "tokio",
  "tokio-rustls",
 ]

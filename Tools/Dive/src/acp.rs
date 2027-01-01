@@ -213,7 +213,7 @@ async fn task(
                 return Ok("end_turn");
             }
         };
-        let Some(event) = event else { return Err(io::Error::other("dive-agent serve stopped")) };
+        let Some(event) = event else { return Err(io::Error::other("dive serve stopped")) };
         let text = event["text"].as_str().unwrap_or("");
         match event["type"].as_str() {
             Some("started") => started = true,

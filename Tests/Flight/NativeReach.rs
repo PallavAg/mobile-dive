@@ -199,7 +199,7 @@ mod reach_tests {
         assert_eq!(service_cause(&IdeviceError::Timeout), cause::TIMEOUT);
     }
 
-    /// A relay in the same terms as Tools/Relay. It connects back to
+    /// A relay in the same terms as Tools/Dive. It connects back to
     /// the caller, or answers with a fixed status.
     async fn stand_in_relay(fixed: Option<u8>) -> SocketAddr {
         let listener = TcpListener::bind((HERE, 0)).await.unwrap();
@@ -257,12 +257,12 @@ mod reach_tests {
             let entry = |port| ("127.0.0.1".to_string(), port);
             let (first, second) = (stand_in_relay(None).await, stand_in_relay(None).await);
             let both = vec![entry(first.port()), entry(second.port())];
-            assert_eq!(find_relays(both.clone(), NO_FLAG, limit, head).await, (relay::READY, Some((0, first))));
+            assert_eq!(find_relays(both.clone(), NO_FLAG, limit, head).await, (relay::READY, Some(first)));
             // One that is gone is passed at once, a silent one after its head start.
             let (gone, silent) = (entry(closed_port().await), entry(stand_in(Peer::Silent).await));
             for bad in [gone.clone(), silent.clone()] {
                 let began = Instant::now();
-                assert_eq!(find_relays(vec![bad, entry(second.port())], NO_FLAG, limit, head).await, (relay::READY, Some((1, second))));
+                assert_eq!(find_relays(vec![bad, entry(second.port())], NO_FLAG, limit, head).await, (relay::READY, Some(second)));
                 assert!(began.elapsed() < limit);
             }
             // The more telling of two failures is reported.

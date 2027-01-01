@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
     io,
+    net::IpAddr,
     os::unix::fs::PermissionsExt,
     process::Stdio,
     sync::{Arc, Mutex},
@@ -44,7 +45,7 @@ impl Line {
     pub async fn connect() -> io::Result<Self> {
         let stream = UnixStream::connect(folder()?.join("socket"))
             .await
-            .map_err(|_| io::Error::other("nothing is listening. Run dive-agent serve first."))?;
+            .map_err(|_| io::Error::other("nothing is listening. Run dive serve first, with agents on."))?;
         Ok(Self::new(stream))
     }
     /// None at the end.
@@ -422,7 +423,7 @@ impl State {
     }
 }
 
-pub async fn serve(port: u16, wake: Option<String>) -> io::Result<()> {
+pub async fn serve(bind: Option<IpAddr>, port: u16, wake: Option<String>) -> io::Result<()> {
     let folder = folder()?;
     let identity = Arc::new(Identity::load(&folder)?);
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
@@ -441,11 +442,10 @@ pub async fn serve(port: u16, wake: Option<String>) -> io::Result<()> {
     let _ = std::fs::remove_file(&path);
     let local = UnixListener::bind(&path)?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    let listener = match TcpListener::bind(("::", port)).await {
-        Ok(listener) => listener,
-        Err(_) => TcpListener::bind(("0.0.0.0", port)).await?,
-    };
-    println!("Waiting for the iPhone on {}", listener.local_addr()?);
+    let listener = crate::relay::listen(bind, port).map_err(|e| crate::busy(port, e))?;
+    listener.set_nonblocking(true)?;
+    let listener = TcpListener::from_std(listener)?;
+    println!("Agents on {}", listener.local_addr()?);
     run(listener, local, TlsAcceptor::from(Arc::new(config)), identity, wake).await
 }
 

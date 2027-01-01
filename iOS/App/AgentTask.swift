@@ -3,7 +3,7 @@ import CryptoKit
 import Foundation
 import Security
 
-/// Tasks from another agent on the owner's computer, see Tools/Agent. Off until
+/// Tasks from another agent on the owner's computer, see Tools/Dive. Off until
 /// the owner pastes that computer's code. An agent can't start a call, share the
 /// screen or answer a question Skydive asks its owner, unless the owner turns that
 /// on. A call it starts also shares the screen, always without the microphone. It
@@ -25,29 +25,21 @@ enum SharePanelButton {
     }
 }
 
-/// What `dive-agent pair` copies: `dive1.`, the SHA-256 of its certificate and a
-/// token, then `@`, its names or addresses, `:` and the port.
+/// What the phone needs to connect to a computer with agents. `dive pair` puts the
+/// SHA-256 of its certificate and a token into the code.
 struct AgentCode: Equatable, Sendable {
     let pin: Data, token: Data
     let hosts: [String]
     let port: UInt16
 
-    init?(_ text: String) {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.count < 1024, text.hasPrefix("dive1.") else { return nil }
-        let parts = text.dropFirst(6).split(separator: "@", omittingEmptySubsequences: false)
-        guard parts.count == 2, let secret = Self.decode(parts[0]), secret.count == 64,
-              let colon = parts[1].lastIndex(of: ":"), let port = UInt16(parts[1][parts[1].index(after: colon)...]), port > 0 else { return nil }
-        let hosts = parts[1][..<colon].split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-        guard (1...6).contains(hosts.count), hosts.allSatisfy({ host in
-            !host.isEmpty && host.count <= 253 && host.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || ".-_:".unicodeScalars.contains($0)) }
-        }) else { return nil }
+    init?(computer: Computer, secret: Data) {
+        guard let port = computer.agent, secret.count == 64 else { return nil }
         pin = secret.prefix(32); token = secret.suffix(32)
-        self.hosts = hosts; self.port = port
+        hosts = computer.hosts; self.port = port
     }
-    private static func decode(_ text: Substring) -> Data? {
-        let plain = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        return Data(base64Encoded: plain + String(repeating: "=", count: (4 - plain.count % 4) % 4))
+    static func secret(in code: String) -> Data? {
+        guard let offer = Computer.offer(code), offer.agent != nil, let secret = offer.secret.flatMap({ Computer.bytes($0) }), secret.count == 64 else { return nil }
+        return secret
     }
     var shown: String {
         Data(token).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
@@ -55,26 +47,52 @@ struct AgentCode: Equatable, Sendable {
     func fits(certificate: Data) -> Bool { Data(SHA256.hash(data: certificate)) == pin }
 }
 
+/// The secrets of computers with agents, and the one that may give tasks. Only one
+/// at a time, because each keeps its own line of tasks.
 enum AgentVault {
-    private static var query: [String: Any] {
+    static let key = "flight.agents.computer"
+    private static func query(_ id: UUID) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: (Bundle.main.bundleIdentifier ?? "Mobile Dive") + ".agents",
-         kSecAttrAccount as String: "code"]
+         kSecAttrAccount as String: id.uuidString]
     }
-    static func read() -> AgentCode? {
+    static func secret(_ id: UUID) -> Data? {
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data, let text = String(data: data, encoding: .utf8) else { return nil }
-        return AgentCode(text)
+        guard SecItemCopyMatching(query(id).merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &item) == errSecSuccess else { return nil }
+        return item as? Data
     }
-    static func save(_ text: String) -> Bool {
-        guard AgentCode(text) != nil else { return false }
-        let fields: [String: Any] = [kSecValueData as String: Data(text.trimmingCharacters(in: .whitespacesAndNewlines).utf8),
-                                     kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-        var status = SecItemUpdate(query as CFDictionary, fields as CFDictionary)
-        if status == errSecItemNotFound { status = SecItemAdd(query.merging(fields) { $1 } as CFDictionary, nil) }
+    private static func save(_ secret: Data, _ id: UUID) -> Bool {
+        let fields: [String: Any] = [kSecValueData as String: secret, kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+        var status = SecItemUpdate(query(id) as CFDictionary, fields as CFDictionary)
+        if status == errSecItemNotFound { status = SecItemAdd(query(id).merging(fields) { $1 } as CFDictionary, nil) }
         return status == errSecSuccess
     }
-    static func clear() { SecItemDelete(query as CFDictionary) }
+    /// The computer that may give tasks.
+    static func read(in store: UserDefaults = .standard) -> AgentCode? {
+        guard let id = store.string(forKey: key).flatMap(UUID.init), let one = Computer.all(in: store).first(where: { $0.id == id }), let secret = secret(id) else { return nil }
+        return AgentCode(computer: one, secret: secret)
+    }
+
+    /// Takes a pasted code, and turns on only what the page is for. False when it
+    /// offers something else.
+    static func take(_ text: String, forAgents: Bool, in store: UserDefaults = .standard) -> Bool {
+        let secret = AgentCode.secret(in: text)
+        guard let new = Computer(code: text), forAgents ? secret != nil : new.relay != nil else { return false }
+        let list = Computer.adding(new, to: Computer.all(in: store), relaying: !forAgents)
+        guard let id = list.first(where: { $0.hosts.contains(new.hosts[0]) })?.id else { return false }
+        if let secret {
+            // Another computer under the same address doesn't take over by itself.
+            if !forAgents, store.string(forKey: key) == id.uuidString, self.secret(id) != secret { store.removeObject(forKey: key) }
+            guard save(secret, id) else { return false }
+        }
+        store.set(Computer.data(list), forKey: Computer.key)
+        if forAgents { store.set(id.uuidString, forKey: key); store.set(true, forKey: AgentChoice.key) }
+        return true
+    }
+    static func remove(_ id: UUID, in store: UserDefaults = .standard) {
+        SecItemDelete(query(id) as CFDictionary)
+        if store.string(forKey: key) == id.uuidString { store.removeObject(forKey: key) }
+        store.set(Computer.data(Computer.all(in: store).filter { $0.id != id }), forKey: Computer.key)
+    }
 }
 
 /// One task, from its words to the answer that ends it. Skydive never says that

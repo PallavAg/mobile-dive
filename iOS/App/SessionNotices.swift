@@ -30,7 +30,13 @@ enum SessionStep: Equatable { case failed, success, review }
         self.post = post
     }
 
-    func answer(_ raw: String) {
+    /// `quiet`: it is meant for an agent on the owner's computer, not for them.
+    func answer(_ raw: String, quiet: Bool = false) {
+        guard !quiet else {
+            // The first letters of it may be waiting.
+            queued?.cancel(); pending = nil
+            return recovered()
+        }
         let value = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(420))
         guard !value.isEmpty else { return }
         recovered()

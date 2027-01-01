@@ -36,7 +36,7 @@ use tokio::{
 /// The local route's only peer, which is always this phone.
 const PEER: Ipv4Addr = Ipv4Addr::new(10, 7, 0, 1);
 /// A computer the owner chose, which connects back to this phone. See
-/// Tools/Relay for what it is asked and how it answers.
+/// Tools/Dive for what it is asked and how it answers.
 static RELAY: Mutex<Option<SocketAddr>> = Mutex::new(None);
 const MAGIC: &[u8; 5] = b"DIVE\x01";
 const LOWEST: u16 = 49152;
@@ -546,19 +546,19 @@ async fn find_relay(host: &str, port: u16, flag: Flag, limit: Duration) -> (i32,
 
 /// The first relay that works, in the owner's order. Each one gets a head start
 /// on the next, so one that is out of reach costs little time.
-async fn find_relays(list: Vec<(String, u16)>, flag: Flag, limit: Duration, head: Duration) -> (i32, Option<(usize, SocketAddr)>) {
-    let (mut waiting, mut running, mut result) = (list.into_iter().enumerate(), JoinSet::new(), relay::ABSENT);
+async fn find_relays(list: Vec<(String, u16)>, flag: Flag, limit: Duration, head: Duration) -> (i32, Option<SocketAddr>) {
+    let (mut waiting, mut running, mut result) = (list.into_iter(), JoinSet::new(), relay::ABSENT);
     loop {
-        if let Some((place, (host, port))) = waiting.next() {
-            running.spawn(async move { (place, find_relay(&host, port, flag, limit).await) });
+        if let Some((host, port)) = waiting.next() {
+            running.spawn(async move { find_relay(&host, port, flag, limit).await });
         } else if running.is_empty() {
             return (result, None);
         }
         tokio::select! {
             Some(done) = running.join_next() => match done {
-                Ok((place, (relay::READY, Some(address)))) => return (relay::READY, Some((place, address))),
-                Ok((_, (relay::CANCELLED, _))) => return (relay::CANCELLED, None),
-                Ok((_, (relay::ONE_WAY, _))) => result = relay::ONE_WAY,
+                Ok((relay::READY, Some(address))) => return (relay::READY, Some(address)),
+                Ok((relay::CANCELLED, _)) => return (relay::CANCELLED, None),
+                Ok((relay::ONE_WAY, _)) => result = relay::ONE_WAY,
                 _ => {}
             },
             _ = tokio::time::sleep(head), if waiting.len() > 0 => {}
@@ -567,10 +567,9 @@ async fn find_relays(list: Vec<(String, u16)>, flag: Flag, limit: Duration, head
 }
 
 /// # Safety
-/// `relays` is null or a C string. `stop` is null or outlives this call. `used`
-/// is null or writable.
+/// `relays` is null or a C string. `stop` is null or outlives this call.
 #[no_mangle]
-pub unsafe extern "C" fn flight_reach_relay(relays: *const c_char, stop: *const u8, used: *mut u32) -> i32 {
+pub unsafe extern "C" fn flight_reach_relay(relays: *const c_char, stop: *const u8) -> i32 {
     let set = |address| *RELAY.lock().unwrap_or_else(|e| e.into_inner()) = address;
     set(None);
     if relays.is_null() {
@@ -587,9 +586,6 @@ pub unsafe extern "C" fn flight_reach_relay(relays: *const c_char, stop: *const 
         Some(result)
     });
     let (status, found) = result.unwrap_or((relay::ABSENT, None));
-    if let (Some((place, _)), false) = (found, used.is_null()) {
-        unsafe { *used = place as u32 };
-    }
-    set(found.map(|(_, address)| address));
+    set(found);
     status
 }
