@@ -53,7 +53,13 @@ struct Computer: Codable, Equatable, Identifiable, Sendable {
         list[place] = next
         return list
     }
-    static func first(_ one: Self, in list: [Self]) -> [Self] { [one] + list.filter { $0.id != one.id } }
+    /// In front of `place`, or at the end without one.
+    static func moving(_ ids: [UUID], before place: UUID?, in list: [Self]) -> [Self] {
+        let moved = ids.compactMap { id in list.first { $0.id == id } }
+        var rest = list.filter { !ids.contains($0.id) }
+        rest.insert(contentsOf: moved, at: place.flatMap { id in rest.firstIndex { $0.id == id } } ?? rest.endIndex)
+        return rest
+    }
 
     private static func once(_ hosts: [String]) -> [String] {
         hosts.reduce(into: []) { all, host in if !all.contains(where: { $0.lowercased() == host.lowercased() }) { all.append(host) } }
