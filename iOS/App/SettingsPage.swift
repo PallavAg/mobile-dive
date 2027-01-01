@@ -52,6 +52,10 @@ struct SettingsPage: View {
                     FlightRow(title: "Your AI", icon: "sparkles") { RowArrow(value: "\(brain.title)") }
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
+                NavigationLink { ConnectionPage(paired: paired, go: go) } label: { FlightRow(title: "Connection", icon: "antenna.radiowaves.left.and.right") { RowArrow(value: paired ? "Paired" : nil) } }
+                    .buttonStyle(RowButton()).accessibilityIdentifier("settings.connection")
+                NavigationLink { AgentsPage() } label: { FlightRow(title: "Agents", icon: "terminal") { RowArrow() } }
+                    .buttonStyle(RowButton()).accessibilityIdentifier("settings.agents")
                 KeyboardChoice()
                 Switch(title: "Speak replies", icon: "speaker.wave.2", on: $speaks).accessibilityIdentifier("flight.speak")
                 if speaks { Switch(title: "Listen while speaking", icon: "ear", on: $listens) }
@@ -63,13 +67,7 @@ struct SettingsPage: View {
                         .buttonStyle(RowButton()).accessibilityIdentifier("flight.start." + way.rawValue)
                 }
             }
-            FlightSection(footer: "Agents on your computer can give tasks during a call.") {
-                NavigationLink { AgentsPage() } label: { FlightRow(title: "Agents", icon: "terminal") { RowArrow() } }
-                    .buttonStyle(RowButton()).accessibilityIdentifier("settings.agents")
-            }
             FlightSection(title: "Help") {
-                NavigationLink { ConnectionPage(paired: paired, go: go) } label: { FlightRow(title: "Connection", icon: "antenna.radiowaves.left.and.right") { RowArrow(value: paired ? "Paired" : nil) } }
-                    .buttonStyle(RowButton()).accessibilityIdentifier("settings.connection")
                 Outside(title: "Fix a problem", icon: "wrench.and.screwdriver", link: FlightFault.guide)
             }
             FlightSection(title: "About") {
@@ -119,6 +117,7 @@ struct ConnectionPage: View {
     @State private var removing = false
     @AppStorage(ControlVPN.key) private var switchVPN = ControlVPN.defaultValue
     @AppStorage(RelayRoute.onKey) private var relay = false
+    @AppStorage(Computer.key) private var computers = Data()
     var body: some View {
         ChoicePage(title: "Connection") {
             FlightSection(footer: paired && !relay ? "Checks use a local VPN, which may disconnect yours." : nil) {
@@ -128,7 +127,7 @@ struct ConnectionPage: View {
                 }
                 step("Setup guide", "list.number", id: "guide", .guide)
             }
-            FlightSection(footer: "A computer that connects back to this iPhone, so no VPN is needed on it. Both need to reach each other.") {
+            FlightSection(footer: "A computer that connects back to this iPhone, so no VPN is needed on it. Both need to reach each other.\(RelayComputers.hint(computers))") {
                 Switch(title: "Use a relay", icon: "desktopcomputer", on: $relay)
                 if relay { RelayComputers() }
             }
@@ -159,17 +158,34 @@ struct ConnectionPage: View {
 
 /// The computers that can be a relay, in Settings and during setup.
 struct RelayComputers: View {
+    /// Only when there is an order.
+    static func hint(_ saved: Data) -> String {
+        Computer.list(saved).filter { !$0.relays.isEmpty }.count > 1 ? " Mobile Dive tries them from the top. Hold and drag one to change the order." : ""
+    }
     @AppStorage(Computer.key) private var saved = Data()
     @State private var typed = ""
     @State private var wrong = false
     private var new: Computer? { Computer(typed: typed) }
     var body: some View {
-        let list = Computer.list(saved).filter { $0.relay != nil }, first = list.first { !$0.relays.isEmpty }
-        ForEach(list) { one in
-            NavigationLink { ComputerPage(id: one.id) } label: {
-                FlightRow(title: "\(one.shown)", note: one.relays.isEmpty ? "Not used" : list.count > 1 && one == first ? "Tried first" : nil, icon: "desktopcomputer") { RowArrow() }
+        let list = Computer.list(saved).filter { $0.relay != nil }
+        if !list.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(list) { one in
+                    NavigationLink { ComputerPage(id: one.id) } label: {
+                        FlightRow(title: "\(one.shown)", note: one.relays.isEmpty ? "Not used" : nil, icon: "desktopcomputer") { RowArrow() }
+                    }
+                    .buttonStyle(RowButton()).accessibilityIdentifier("relay.computer")
+                    .overlay(alignment: .top) {
+                        if one != list[0] { Rectangle().fill(FlightPalette.line).frame(height: 0.7).padding(.leading, 54) }
+                    }
+                }
+                .reorderable()
             }
-            .buttonStyle(RowButton()).accessibilityIdentifier("relay.computer")
+            .reorderContainer(for: Computer.self, isEnabled: list.count > 1) { move in
+                var place: UUID?
+                if case .before(let id) = move.destination.position { place = id }
+                saved = Computer.data(Computer.moving(move.sources, before: place, in: Computer.list(saved)))
+            }
         }
         Button(action: paste) {
             FlightRow(title: "Paste code", note: wrong ? "That isn’t a code for a relay. Copy it again with dive pair." : "From dive pair on the computer", icon: "doc.on.clipboard")
@@ -225,10 +241,6 @@ struct ComputerPage: View {
                     }
                 }
                 FlightSection {
-                    if one.relay != nil, one != list[0] {
-                        Button { save(Computer.first(one, in: list)) } label: { FlightRow(title: "Try its relay first", icon: "arrow.up.to.line") }
-                            .buttonStyle(RowButton()).accessibilityIdentifier("computer.first")
-                    }
                     Button { removing = true } label: { FlightRow(title: "Remove", icon: "trash").foregroundStyle(FlightPalette.stop) }
                         .buttonStyle(RowButton()).accessibilityIdentifier("computer.remove")
                         .confirmationDialog("Remove this computer?", isPresented: $removing, titleVisibility: .visible) {

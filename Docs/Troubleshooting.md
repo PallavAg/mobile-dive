@@ -49,7 +49,7 @@ iOS refuses control connections that come from the iPhone itself. Mobile Dive Lo
 3. Run `dive pair` on the computer, with `--only relay` if that is what runs. On a Mac it copies a code, which Universal Clipboard takes to the iPhone. Tap **Paste code**. The code holds the computer’s name and addresses. It has a secret only if it also offers agents, so treat such a code like a password. You can also type an address, such as `macbook.local`.
 4. Tap **Check connection**. The report then says `Route: your relay`.
 
-`dive pair` finds the computer’s name on the local network and its Tailscale address, so the iPhone uses it directly at home and through Tailscale elsewhere. For other addresses, give them in order of preference: `dive pair --address macbook.local,macbook.example.net`. With several computers, Mobile Dive tries the first one, then the next. Tap one to change the order.
+`dive pair` finds the computer’s address and name on the local network and its name on Tailscale, so the iPhone uses it directly at home and through Tailscale elsewhere. For other addresses, give them in order of preference: `dive pair --address macbook.local,macbook.example.net`. With several computers, Mobile Dive tries them from the top. Hold and drag one to change the order.
 
 The computer and the iPhone must be able to reach each other. The same Wi-Fi works unless it separates devices, as guest networks do. A private network such as Tailscale also works, with its VPN on. A public server doesn’t work, because it can’t connect to a phone behind a router. iOS still needs Wi-Fi to accept the connection.
 
