@@ -469,7 +469,7 @@ Mobile Dive stopped while this iPhone was offline.
 This is about Local only, the AI on the iPhone. iOS prepared the AI, but doesn’t open it. After an update the app repairs the usual cause by itself in a minute or two. You see this only if that didn’t help.
 
 1. Restart your iPhone and open Mobile Dive.
-2. If it still doesn’t open, tap Set up again under Settings, Your AI. Nothing is downloaded again. It can take 40 minutes on an iPhone 18 Pro.
+2. If it still doesn’t open, tap Set up again under Settings, AI account. Nothing is downloaded again. It can take 40 minutes on an iPhone 18 Pro.
 3. If it repeats, tap Copy debug report on the same page and send it.
 
 ## During a session

@@ -198,7 +198,7 @@ import XCTest
         capture(app, "ai-advanced-lower")
         app.navigationBars["Advanced"].buttons.firstMatch.tap()
         visible(app, "1 changed")
-        app.navigationBars["Your AI"].buttons.firstMatch.tap()
+        app.navigationBars["AI account"].buttons.firstMatch.tap()
         XCTAssertTrue(button(app, "settings.brain").label.contains("OpenRouter"))
         capture(app, "ai-settings")
     }

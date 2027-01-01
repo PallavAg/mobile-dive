@@ -559,7 +559,7 @@ import AVFAudio
             path.mark("context-failed",note:front?.reason)
             var fault=FlightFault.foreground.traced(front?.reason ?? "no reply")
             // A restart now would throw that away.
-            if PhoneMind.shared.again != nil {fault.steps.insert("Wait until the AI is set up. **Settings › Your AI** shows how far it is.",at:0)}
+            if PhoneMind.shared.again != nil {fault.steps.insert("Wait until the AI is set up. **Settings › AI account** shows how far it is.",at:0)}
             throw fault
         }
         guard front.pid != own else {stranger=nil;path.mark("front");return}

@@ -48,7 +48,7 @@ struct SettingsPage: View {
             }
             FlightSection {
                 NavigationLink { YourAIPage(brain: brain, signedIn: signedIn, use: use, signOut: signOut) } label: {
-                    FlightRow(title: "Your AI", icon: "sparkles") { RowArrow(value: "\(brain.title)") }
+                    FlightRow(title: "AI account", icon: "sparkles") { RowArrow(value: "\(brain.title)") }
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
                 KeyboardChoice()

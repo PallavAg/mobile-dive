@@ -609,7 +609,7 @@ import Foundation
                     } else if gone || strikes > 4 {
                         // The call goes on. Much of it needs no model.
                         finished = true
-                        tell(error is PhoneMind.Jam ? "The AI didn’t load. Restart this iPhone, then call again. I can still open apps, scroll, type and do sums." : gone ? "The AI isn’t set up. Open Mobile Dive, Settings, Your AI. I can still open apps, scroll, type and do sums." : "The AI stopped working on that. Please ask again.")
+                        tell(error is PhoneMind.Jam ? "The AI didn’t load. Restart this iPhone, then call again. I can still open apps, scroll, type and do sums." : gone ? "The AI isn’t set up. Open Mobile Dive, Settings, AI account. I can still open apps, scroll, type and do sums." : "The AI stopped working on that. Please ask again.")
                         trail.end(answered, now: now)
                         onStep?(.failed)
                         return
@@ -1187,7 +1187,7 @@ import Foundation
         let status: Int
         var fault: FlightFault {
             switch status {
-            case 400: .service("The model turned down its settings. Look under Your AI, Advanced.", by: "OpenRouter")
+            case 400: .service("The model turned down its settings. Look under AI account, Advanced.", by: "OpenRouter")
             case 401: .account("OpenRouter didn’t accept the saved key. Connect it again.", at: "OpenRouter")
             case 404: .service("No service on OpenRouter runs this model with these settings.", by: "OpenRouter")
             case 402: .service("Your OpenRouter credit has run out.", by: "OpenRouter")

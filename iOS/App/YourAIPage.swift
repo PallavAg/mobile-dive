@@ -11,7 +11,7 @@ struct YourAIPage: View {
     @State private var leaving = false
 
     var body: some View {
-        ChoicePage(title: "Your AI") {
+        ChoicePage(title: "AI account") {
             FlightSection(footer: brain == .skydive ? "OpenAI hears you and sees your screen." : nil, inset: 18) {
                 Pick(title: "Skydive", note: "With your ChatGPT plan", chosen: brain == .skydive) { use(.skydive) }.accessibilityIdentifier("ai.skydive")
                 if PhoneMind.shared.present {

@@ -26,7 +26,7 @@ To start without leaving your app, open Control Center, tap **+ → Add a Contro
 
 ### Without a ChatGPT plan
 
-Tap **More options** during setup, or change it later under Settings → Your AI. Both are experimental.
+Tap **More options** during setup, or change it later under Settings → AI account. Both are experimental.
 
 | | Accuracy | Speed | Cost | Sees your screen |
 |---|---|---|---|---|
